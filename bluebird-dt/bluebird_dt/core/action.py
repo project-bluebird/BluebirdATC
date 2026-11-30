@@ -77,7 +77,7 @@ class Action(Comparison, typing.Generic[TSector]):
             - `change_mach_to`: change horizontal fly speed to the specified mach
             - `change_vertical_speed_to`: ascend/descend with the specified vertical speed (in feet/min)
             - `outcomm`: hand control over to the named sector or next coordinated sector if no name given
-            - `using_speed_limit`: set whether aircraft needs to obey TMA speed limit (for basic training only)
+            - `using_speed_limit`: set whether aircraft needs to obey ATC-issued speed restrictions
             - `message`: pass a text string (primarily to display on the HMI)
             - `expect_level_by_fix,climb`: Instruct the aircraft to calculate the climb profile with the aim of
             meeting a level by instruction at the target waypoint, but climbing only to the separately
@@ -95,13 +95,12 @@ class Action(Comparison, typing.Generic[TSector]):
             - `maintain_current_heading`: value will be automatically set to 0
             - `change_flight_level_to`: int
             - `change_flight_level_by`: int
-            - `change_cas_to`: int or None (None indicates "fly at own speed")
+            - `change_cas_to`: int (None is not allowed: use `using_speed_limit` with False instead)
             - `descend_when_ready,level_by_fix`: tuple[int, str]
             - `descend_now,level_by_fix`: tuple[int, str]
             - `expect_level_by_fix,descend`: tuple[int, str, int]
             - `expect_level_by_fix,climb`: tuple[int, str, int]
-            - `change_cas_to`: float or None (None indicates "fly at own speed")
-            - `change_mach_to`: float or None (None indicates "fly at own speed")
+            - `change_mach_to`: float (None is not allowed: use `using_speed_limit` with False instead)
             - `change_vertical_speed_to`: float
             - `outcomm`: str
             - `using_speed_limit`: bool
@@ -225,9 +224,19 @@ class Action(Comparison, typing.Generic[TSector]):
         elif self.kind == "change_flight_level_to" or self.kind == "change_flight_level_by":
             self._value = int(float(value))  # accepts e.g "300.0" as input
         elif self.kind == "change_cas_to":
-            self._value = None if value in (None, "None") else int(float(value))  # None means follow own speed
+            if value in (None, "None"):
+                raise ValueError(
+                    f"Value cannot be None for action kind {self.kind}. "
+                    "To remove ATC speed restrictions, use the using_speed_limit action with value False."
+                )
+            self._value = int(float(value))
         elif self.kind == "change_mach_to":
-            self._value = None if value in (None, "None") else float(value)  # None means follow own speed
+            if value in (None, "None"):
+                raise ValueError(
+                    f"Value cannot be None for action kind {self.kind}. "
+                    "To remove ATC speed restrictions, use the using_speed_limit action with value False."
+                )
+            self._value = float(value)
         elif self.kind == "change_vertical_speed_to":
             self._value = int(float(value))
         elif self.kind == "outcomm":

@@ -803,23 +803,11 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
                 clearance_parts.extend(["resume own navigation", str(fix)])
 
         case "change_cas_to":
-            if value is not None:
-                clearance_parts.extend(["fly speed", str(value), "knots"])
-            else:
-                return ClearanceAndResponse(
-                    clearance=f"{callsign} no ATC speed restriction",
-                    pilot_response=f"no speed restriction {callsign}",
-                )
+            clearance_parts.extend(["fly speed", str(value), "knots"])
 
         case "change_mach_to":
             # Future phonetic clearance example: 0.74 -> "decimal seven four"
-            if value is not None:
-                clearance_parts.extend(["fly speed mach", str(value)])
-            else:
-                return ClearanceAndResponse(
-                    clearance=f"{callsign} no ATC speed restriction",
-                    pilot_response=f"no speed restriction {callsign}",
-                )
+            clearance_parts.extend(["fly speed mach", str(value)])
 
         # outcomm action: "outcomm"
         case "outcomm":
@@ -1030,22 +1018,10 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
                 clearance_parts.extend(["resume own navigation", str(fix)])
 
         case "change_cas_to":
-            if value is not None:
-                clearance_parts.extend(["speed", spell_phonetically(str(value)), "knots"])
-            else:
-                return ClearanceAndResponse(
-                    clearance=f"{beautify_callsign(callsign)} no a t c speed restriction",
-                    pilot_response=f"no speed restriction {beautify_callsign(callsign)}",
-                )
+            clearance_parts.extend(["speed", spell_phonetically(str(value)), "knots"])
 
         case "change_mach_to":
-            if value is not None:
-                clearance_parts.extend(["speed mach", spell_phonetically(str(value))])
-            else:
-                return ClearanceAndResponse(
-                    clearance=f"{beautify_callsign(callsign)} no a t c speed restriction",
-                    pilot_response=f"no speed restriction {beautify_callsign(callsign)}",
-                )
+            clearance_parts.extend(["speed mach", spell_phonetically(str(value))])
 
         case "using_speed_limit":
             if value:

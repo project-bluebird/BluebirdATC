@@ -242,19 +242,6 @@ def test_change_cas_clearance(env: Environment):
             )
 
 
-def test_change_cas_clearance_resume_speed(env: Environment):
-    action = Action("AIR0", "change_cas_to", None)
-
-    assert_action_voice_and_text(
-            action,
-            "AIR0 no ATC speed restriction",
-            "no speed restriction AIR0",
-            "alpha india romeo zero no a t c speed restriction",
-            "no speed restriction alpha india romeo zero",
-            env,
-            )
-
-
 def test_spell_phonetically():
     """
     Verify that the phonetic alphabet is spelled out correctly
@@ -333,19 +320,6 @@ def test_change_mach_clearance(env: Environment):
             "fly speed mach 0.8 AIR0",
             "alpha india romeo zero speed mach zero decimal eight",
             "speed mach zero decimal eight alpha india romeo zero",
-            env,
-            )
-
-
-def test_change_mach_clearance_resume_speed(env: Environment):
-    action = Action("AIR0", "change_mach_to", None)
-
-    assert_action_voice_and_text(
-            action,
-            "AIR0 no ATC speed restriction",
-            "no speed restriction AIR0",
-            "alpha india romeo zero no a t c speed restriction",
-            "no speed restriction alpha india romeo zero",
             env,
             )
 

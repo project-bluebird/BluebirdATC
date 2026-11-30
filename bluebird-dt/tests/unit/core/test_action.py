@@ -17,6 +17,15 @@ def test_init_exceptions():
         Action("AIR0", "incorrect_kind", 10)
 
 
+@pytest.mark.parametrize("value", [None, "None"])
+def test_change_cas_to_none_raises(value):
+    """
+    Test change_cas_to rejects None and points users to using_speed_limit
+    """
+    with pytest.raises(ValueError, match="using_speed_limit"):
+        Action("AIR0", "change_cas_to", value)
+
+
 def test_init_exceptions_from_str():
     """
     Test Action initialization raises ValueError when invalid string given

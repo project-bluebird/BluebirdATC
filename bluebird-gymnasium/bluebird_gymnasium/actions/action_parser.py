@@ -790,11 +790,7 @@ class ActionParser:
 
             relative_cas_speed = float(action_st.value - selected_cas)
 
-            if action_st.value is None:
-                # fly own speed action
-                pass
-
-            elif relative_cas_speed > 0.0:
+            if relative_cas_speed > 0.0:
                 # increase speed action
                 _int_actions = self.get_speed_increase_actions()
                 _actions = {_int_action: self._action_formatter_map[_int_action] for _int_action in _int_actions}
