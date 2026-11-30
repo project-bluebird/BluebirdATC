@@ -135,4 +135,4 @@ def speed_choose_own(
     consistency purpose with other simulator actions.
     """
 
-    return Action(callsign, "change_cas_to", None, agent=agent)
+    return Action(callsign, "using_speed_limit", False, agent=agent)
