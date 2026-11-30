@@ -139,6 +139,10 @@ class ReplayerFromLogs(
 
     @staticmethod
     def _get_default_log_dir() -> str:
+        """
+        Get the default platform-dependent directory for logs.
+        Can be overriden by derived classes.
+        """
         return get_log_dir("bluebird_dt")
 
     @override
