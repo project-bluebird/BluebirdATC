@@ -17,7 +17,7 @@ from bluebird_dt.core.sector import Sector
 from bluebird_dt.logger import logger
 from bluebird_dt.mixin import Comparison
 from bluebird_dt.utility.convert import nan_to_none
-from bluebird_dt.utility.number import which_way
+from bluebird_dt.utility.number import shortest_heading_direction
 
 if typing.TYPE_CHECKING:
     from bluebird_dt.core import Airspace
@@ -887,8 +887,8 @@ class Aircraft(Comparison):
 
         A heading clearance can set the direction: the side given in change_heading_to_by_direction, or the sign of
         the change in change_heading_by. Otherwise the aircraft turns the shorter way, worked out on headings with
-        which_way, as in the clearance phraseology, so that a turn of about 180 degrees goes the way the clearance
-        says.
+        shortest_heading_direction, as in the clearance phraseology, so that a turn of about 180 degrees goes the way
+        the clearance says.
 
         Returns
         -------
@@ -902,7 +902,7 @@ class Aircraft(Comparison):
                 return lateral_action.value[1]
             if lateral_action.kind == "change_heading_by" and lateral_action.value != 0:
                 return "right" if lateral_action.value > 0 else "left"
-        return which_way(self.heading, self.heading_changing_to)
+        return shortest_heading_direction(self.heading, self.heading_changing_to)
 
     def randomise_performance(self, random_seed: int | None):
         """

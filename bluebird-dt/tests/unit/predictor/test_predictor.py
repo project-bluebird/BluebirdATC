@@ -6,7 +6,7 @@ from bluebird_dt.core import Action, Aircraft, Environment, Fixes, FlightPlan, P
 from bluebird_dt.core.wind import WindField
 from bluebird_dt.predictor import LinearPredictor
 from bluebird_dt.utility.convert import KT_TO_MPS, heading_from_ground_track
-from bluebird_dt.utility.number import which_way
+from bluebird_dt.utility.number import shortest_heading_direction
 
 # An approach with a 98 degree turn at the second to last fix and only 4 nmi of final leg
 # to run, which an aircraft with a large turn radius cannot fly.
@@ -158,7 +158,7 @@ def test_reversal_turns_the_way_the_clearance_says(
     headings = fly_heading_clearance(generate_simple_environment, heading, "change_heading_to", target, seconds=1)
 
     turned = "right" if (headings[0] - heading) % 360 < 180 else "left"
-    assert turned == which_way(heading, target)
+    assert turned == shortest_heading_direction(heading, target)
 
 
 def test_route_direct_turn_radius_uses_ground_track():

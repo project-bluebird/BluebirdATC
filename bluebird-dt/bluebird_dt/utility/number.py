@@ -47,7 +47,7 @@ def round_nearest(num: float, to: float, direction: str | None = None) -> float:
     return float(div * dec_to)
 
 
-def which_way(current_heading: float, target_heading: float) -> Literal["left", "right"]:
+def shortest_heading_direction(current_heading: float, target_heading: float) -> Literal["left", "right"]:
     """
     Return the shorter way to turn from one heading to another.
 
