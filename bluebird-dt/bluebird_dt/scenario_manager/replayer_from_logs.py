@@ -131,11 +131,15 @@ class ReplayerFromLogs(
             ScenarioManager to create scenarios from logs
         """
         if replay_dir_path is None:
-            replay_dir_path = get_log_dir("bluebird_dt")
+            replay_dir_path = cls._get_default_log_dir()
         full_path = os.path.join(replay_dir_path, replay_dir_name + ".tar.gz")
         if not os.path.exists(full_path):
             raise ValueError(f"File {full_path} doesn't exist")
         return cls(tarfile.open(full_path, "r:gz"))  # noqa: SIM115
+
+    @staticmethod
+    def _get_default_log_dir() -> str:
+        return get_log_dir("bluebird_dt")
 
     @override
     def create_event_handler(self) -> TEventHandler:
@@ -225,7 +229,7 @@ class ReplayerFromLogs(
         logger.info(
             f"""
 ===================================================================
-Loading Replay Scenario:- Sectors: {os.path.basename(self.replay.name)}
+Loading Replay Scenario:- Sectors: {os.path.basename(self.replay.name) if self.replay.name else "<in-memory archive>"}
 ===================================================================
         """
         )
