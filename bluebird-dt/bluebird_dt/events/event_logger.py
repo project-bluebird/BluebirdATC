@@ -931,7 +931,10 @@ class EventLogger:
         ac_internals_df["pilot_action_queue"] = ac_internals_df["pilot_action_queue"].map(json.dumps)
         ac_internals_df["percentile_rank_dict"] = ac_internals_df["percentile_rank_dict"].map(json.dumps)
         ac_internals_df["operation_params"] = ac_internals_df["operation_params"].map(json.dumps)
-        ac_internals_df["predictor_params"] = ac_internals_df["predictor_params"].map(json.dumps)
+        # predictor params can hold models, e.g. an active hold's state, which are saved as their data
+        ac_internals_df["predictor_params"] = ac_internals_df["predictor_params"].map(
+            lambda params: json.dumps(params, default=lambda value: value.data())
+        )
 
         # save csv for now to make human-readable, but parquet will be read back in
         if save_csv:

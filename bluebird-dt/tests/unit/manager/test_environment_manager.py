@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from bluebird_dt.airspace_generator import SectorX
-from bluebird_dt.core import Action, Aircraft, Airspace, FlightPlan, Pilot, Pos2D, Route
+from bluebird_dt.core import Action, Aircraft, Airspace, FlightPlan, HoldParameters, Pilot, Pos2D, Route
 from bluebird_dt.events import EventHandler
 from bluebird_dt.manager import EnvironmentManager
 from bluebird_dt.predictor import RouteFollowPredictor, SimplePredictor
@@ -906,6 +906,26 @@ def test_save_logs_internals_read_back_with_json(generate_i):
     pilot = Pilot(aircraft.callsign)
     pilot.set_action_queue_from_data(json.loads(saved["pilot_action_queue"]))
     assert pilot.action_queue == aircraft.pilot.action_queue
+
+
+def test_save_logs_internals_with_hold(generate_i):
+    """Test that a holding aircraft's hold state is saved in its internals and restored from them."""
+    airspace, routes = generate_i
+    em = Custom(1, airspace=airspace, routes=routes).create_env_manager()
+    em.initialise_env_with_event_handler()
+    aircraft = next(iter(em.environment.aircraft.values()))
+    fix = next(iter(airspace.fixes.places))
+    hold = Action(aircraft.callsign, "route_direct_to,hold_at_fix", HoldParameters(fix=fix))
+    aircraft.pilot.process_lateral_actions(hold, em.environment)
+    em.event_logger.log_environment(em.environment)
+
+    buf = em.write_logs_to_buffer(sim_config=em.config(), save_csv=False)
+    buf.seek(0)
+    with tarfile.open(fileobj=buf, mode="r:*") as tf:
+        saved = read_tar_parquet_to_df(tf, "ac_internals").iloc[-1]
+
+    restored = Aircraft.predictor_params_from_data(json.loads(saved["predictor_params"]))
+    assert restored["hold"] == aircraft.predictor_params["hold"]
 
 
 def test_initialise_with_event_handler(generate_i):
