@@ -30,7 +30,7 @@ def _scenario_manager_tag(v: dict[str, object] | BaseModel) -> str:
 ScenarioManagerConfigs = Annotated[
     Annotated[RegularScenarioManagerConfig, Tag("regular")]
     | Annotated[CustomScenarioManagerConfig, Tag("custom")]
-    | Annotated[CustomScenarioManagerConfig, Tag("infinite")]
+    | Annotated[InfiniteScenarioManagerConfig, Tag("infinite")]
     | Annotated[SpringfieldScenarioManagerConfig, Tag("springfield")]
     | Annotated[TwoAircraftScenarioManagerConfig, Tag("two_aircraft")],
     Discriminator(_scenario_manager_tag),
