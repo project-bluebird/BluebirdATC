@@ -3,11 +3,8 @@ The routes module builds the router for the provided endpoint and adds any endpo
 BluebirdATC, including loading which is implementation dependent.
 """
 
-import asyncio
-
 from fastapi import APIRouter
 
-from bluebird_api.routers.core import background_tasks
 from bluebird_api.runner import RunnerStoreDep
 
 from .routers import (
@@ -19,20 +16,18 @@ router.include_router(core_router)
 
 
 @router.post("/load/{category}/{scenario_name}", tags=["Control"])
-async def load(category: str, scenario_name: str, runner_store: RunnerStoreDep) -> bool:  # noqa: ARG001
+async def load(category: str, scenario_name: str, runner_store: RunnerStoreDep, use_wind: bool = True) -> bool:
     """
     End any existing run, then create a new Runner and load a given simulator scenario.
+
+    Set use_wind to false to load the scenario without its wind and without its forecast. By default both are
+    loaded, if the scenario has them.
     """
     if runner_store.current_runner is not None:
         await runner_store.delete()
 
-    runner_store.initialise_from_category(category, scenario_name)
+    runner_store.initialise_from_category(category, scenario_name, use_wind=use_wind)
 
-    # start the task
-    task = asyncio.create_task(runner_store.current_runner.run_main())
-
-    # add the task to the background tasks set and have it auto-remove its reference from the set when done
-    background_tasks.add(task)
-    task.add_done_callback(background_tasks.remove)
+    runner_store.start()
 
     return True

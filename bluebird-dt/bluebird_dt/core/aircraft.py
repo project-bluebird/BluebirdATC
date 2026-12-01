@@ -17,6 +17,7 @@ from bluebird_dt.core.sector import Sector
 from bluebird_dt.logger import logger
 from bluebird_dt.mixin import Comparison
 from bluebird_dt.utility.convert import nan_to_none
+from bluebird_dt.utility.number import shortest_heading_direction
 
 if typing.TYPE_CHECKING:
     from bluebird_dt.core import Airspace
@@ -649,13 +650,10 @@ class Aircraft(Comparison):
         else:
             selected_instructions = Instructions()
 
-        # Set cleared  and selected fl and heading to current values if not provided
-        if cleared_instructions.heading is None:
-            cleared_instructions.heading = heading
+        # Set cleared and selected fl to the current fl if not provided. A None heading means no heading is
+        # instructed, as in the constructor, so it is left as None.
         if cleared_instructions.fl is None:
             cleared_instructions.fl = fl
-        if selected_instructions.heading is None:
-            selected_instructions.heading = heading
         if selected_instructions.fl is None:
             selected_instructions.fl = fl
 
@@ -884,6 +882,29 @@ class Aircraft(Comparison):
             flight_state = FlightState.CLIMB
 
         return flight_state
+
+    def turn_direction(self) -> typing.Literal["left", "right"]:
+        """
+        Return the direction to turn towards heading_changing_to, which must be set.
+
+        A heading clearance can set the direction: the side given in change_heading_to_by_direction, or the sign of
+        the change in change_heading_by. Otherwise the aircraft turns the shorter way, worked out on headings with
+        shortest_heading_direction, as in the clearance phraseology, so that a turn of about 180 degrees goes the way
+        the clearance says.
+
+        Returns
+        -------
+        Literal["left", "right"]
+            The direction to turn
+        """
+        assert self.heading_changing_to is not None
+        lateral_action = self.cleared_instructions.lateral_action
+        if lateral_action is not None:
+            if lateral_action.kind == "change_heading_to_by_direction" and lateral_action.value[1] != "shortest":
+                return lateral_action.value[1]
+            if lateral_action.kind == "change_heading_by" and lateral_action.value != 0:
+                return "right" if lateral_action.value > 0 else "left"
+        return shortest_heading_direction(self.heading, self.heading_changing_to)
 
     def randomise_performance(self, random_seed: int | None):
         """

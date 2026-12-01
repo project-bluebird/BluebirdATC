@@ -1,6 +1,8 @@
+import itertools
 import math
 import typing
-from datetime import datetime, timedelta, timezone
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -8,8 +10,9 @@ import typing_extensions
 from pydantic import BaseModel, Field
 from typing_extensions import override
 
-from bluebird_dt.airspace_generator.artificial_airspace import ArtificialAirspace
-from bluebird_dt.core import Aircraft, Airspace, Coordination, Environment, FlightPlan, Pos2D, Pos3D, Route, WindField
+from bluebird_dt.airspace_generator.airspace_loader import AirspaceLoader
+from bluebird_dt.core import Aircraft, Airspace, Coordination, Environment, Pos2D, Pos3D, Route, WindField
+from bluebird_dt.core.coordination import CoordinationsManager
 from bluebird_dt.events import EventHandler, EventLogger
 from bluebird_dt.logger import logger
 from bluebird_dt.manager import EnvironmentManager
@@ -18,7 +21,7 @@ from bluebird_dt.scenario_manager.outcomm_handler import OutcommHandler
 from bluebird_dt.scenario_manager.scenario_manager import ScenarioManager
 from bluebird_dt.simulator import Simulator
 from bluebird_dt.utility import geometry
-from bluebird_dt.utility.artificial_airspace_defaults import AIRSPACE_SETTINGS
+from bluebird_dt.utility.scenario_manager_utils import laterally_offset_start_point
 
 
 class InfiniteScenarioManagerConfig(BaseModel):
@@ -30,6 +33,7 @@ class InfiniteScenarioManagerConfig(BaseModel):
 
 
 TAircraft = typing_extensions.TypeVar("TAircraft", bound=Aircraft, default=Aircraft)
+TAirspaceLoader = typing_extensions.TypeVar("TAirspaceLoader", bound=AirspaceLoader, default=AirspaceLoader)
 TWindField = typing_extensions.TypeVar("TWindField", bound=WindField, default=WindField)
 TForecastWindField = typing_extensions.TypeVar("TForecastWindField", bound=WindField, default=WindField)
 TEnvironmentManager = typing_extensions.TypeVar(
@@ -67,6 +71,7 @@ class Infinite(
     event_handler_ignore_flags: EventHandler.IgnoreFlags
     airspace: Airspace
     routes: list[Route]
+    sector_name: str | None
     speed_range: tuple[float, float] | None
     aircraft_on_route: bool
     start_time: int
@@ -80,9 +85,11 @@ class Infinite(
     max_spawn_attempts: int
     outcomm_handler: OutcommHandler | None
     last_spawn_time: float
+    last_draw_time: float
     lats_spawn_rate_increase: float
     min_spawn_delta: float
     next_callsign_number: int
+    fl_limits: tuple[int, int]
     typeof_environment_manager: type[TEnvironmentManager]
     typeof_event_handler: type[TEventHandler]
     typeof_aircraft: type[TAircraft]
@@ -92,10 +99,11 @@ class Infinite(
         self,
         airspace: Airspace,
         routes: list[Route],
-        initial_spawn_rate: float = 0.01,
+        sector_name: str | None = None,
+        initial_spawn_rate: float = 0.03,
         max_spawn_rate: float = 0.1,
         spawn_rate_increment: float = 0.0,
-        spawn_rate_increase_interval: float = 0.0,
+        spawn_rate_increase_interval: float = 300.0,
         spawn_distance_threshold: float = 10,
         spawn_distance_behind_fix: float = 10.0,
         total_time_seconds: float | None = None,
@@ -103,16 +111,17 @@ class Infinite(
         automatic_outcomm: bool = True,
         num_starter_aircraft: int = 2,
         speed_range: tuple[float, float] | None = None,
-        aircraft_on_route: bool = False,
-        typeof_environment_manager: type[TEnvironmentManager] = EnvironmentManager,
-        typeof_event_handler: type[TEventHandler] = EventHandler,
-        typeof_aircraft: type[TAircraft] = Aircraft,
-        typeof_event_logger: type[TEventLogger] = EventLogger,
+        aircraft_on_route: bool = True,
         start_time: int = 0,
         max_spawn_attempts: int = 10,
         min_spawn_delta: float = 6.0,
         vertical_buffer_distance: float | int = 500,
         lateral_buffer_distance: float | int = 20,
+        fl_limits: tuple[int, int] = (50, 400),
+        typeof_environment_manager: type[TEnvironmentManager] = EnvironmentManager,
+        typeof_event_handler: type[TEventHandler] = EventHandler,
+        typeof_aircraft: type[TAircraft] = Aircraft,
+        typeof_event_logger: type[TEventLogger] = EventLogger,
     ):
         """
         Construct a new instance.
@@ -123,6 +132,8 @@ class Infinite(
             The airspace to be used in the environment
         routes: list[Route]
             The available Routes in the Airspace
+        sector_name: str | None
+            The Sector to be used in Coordinations. If not specified, use the first sector in the airspace
         initial_spawn_rate: float
             frequency (in 1/s) at which aircraft spawn at the start of the scenario
         max_spawn_rate: float
@@ -131,6 +142,7 @@ class Infinite(
             if we choose to "ramp up" the spawn rate, this determines the step size
         spawn_rate_increase_interval: float
             if we "ramp up", this determines time in seconds between increasing the spawn rate by spawn_rate_increment.
+            Default is 300.0.
         spawn_distance_threshold: float
             Minimum distance in nautical miles for spawning an aircraft behind an existing one
         spawn_distance_behind_fix: float
@@ -159,19 +171,23 @@ class Infinite(
         vertical_buffer_distance: int or float, default is 500
             Distance to expand airspace vertical boundary by - UoM: FL
         lateral_buffer_distance: int or float, default is 20
-            Distance to expand airspace lateral boundary by - UoM: NMI
-        typeof_environmentmanager: type[EnvironmentManager], optional
+            Minimum distance to expand airspace lateral boundary by - UoM: NMI. Widened to fit the aircraft's start
+            points if they are further out.
+        fl_limits: tuple[int, int]
+            min, max FL at which aircraft can be spawned.
+            Note that these values may be superseded if the airspace has more restrictive limits.
+        typeof_environment_manager: type[EnvironmentManager], optional
             If we want to use a derived class of env manager, specify here.
         typeof_aircraft: type[Aircraft], optional
             If we want to use a derived class for the aircraft class, specify here.
         typeof_event_logger: type[EventLogger], optional
             If we want to use a derived class for the event logger, specify here.
-        typeof_eventhandler: type[EventHandler], optional
+        typeof_event_handler: type[EventHandler], optional
             If we want to use a derived class for the Event Handler, specify here.
         """
-
         self.airspace = airspace
         self.routes = routes
+        self.sector_name = sector_name if sector_name else next(iter(airspace.sectors.keys()))
         if initial_spawn_rate < 0:
             raise ValueError("spawn rate must be greater than zero")
         self.initial_spawn_rate = initial_spawn_rate
@@ -192,6 +208,7 @@ class Infinite(
         self.start_time = start_time
         self.vertical_buffer_distance = vertical_buffer_distance
         self.lateral_buffer_distance = lateral_buffer_distance
+        self.fl_limits = fl_limits
         self.max_spawn_attempts = max_spawn_attempts
         self.typeof_environment_manager = typeof_environment_manager
         self.typeof_event_handler = typeof_event_handler
@@ -201,23 +218,35 @@ class Infinite(
         self.rng = np.random.default_rng(random_seed)
         self.outcomm_handler = OutcommHandler() if automatic_outcomm else None
 
-        self.last_spawn_time = 0.0
-        self.last_spawn_rate_increase = 0.0
+        self.last_spawn_time = float(start_time)
+        self.last_draw_time = float(start_time)
+        self.last_spawn_rate_increase = float(start_time)
         self.min_spawn_delta = min_spawn_delta
         self.next_callsign_number = 0
-        # keep a buffer of the aircraft to add, may add to env_manager in
-        # the next tick after initial creation.
-        self.aircraft_to_add: list[TAircraft] = []
-        # dict of headings to use when offsetting spawn positions laterally
-        # from each possible start fix
-        self.lateral_offset_headings: dict[str, tuple[float, float]] = self.setup_lateral_offset_headings()
+        # (spawn time, aircraft) of spawned aircraft that aren't in the environment yet
+        self.waiting_aircraft: list[tuple[float, TAircraft]] = []
         # list of possible fixes to spawn aircraft at
         # (first fixes in all allowed Routes)
         self.start_fixes: list[str] = sorted({route.filed[0] for route in self.routes})
         # shuffle the starting fixes.
         self.rng.shuffle(self.start_fixes)
 
-    def create_aircraft_with_coordinations(
+    def max_lateral_offset(self, route: Route) -> float:
+        """
+        The largest sideways offset from a route of an aircraft starting on it, in NMI: half the length of the segment
+        of the sector boundary closest to its first fix.
+
+        Parameters
+            route: Route
+                the route the aircraft starts on
+        """
+        volume = self.airspace.sectors[self.sector_name].volumes[0]
+        segment = volume.area.nearest_segment_to_point(self.airspace.fixes.places[route.filed[0]])
+        segment_start = Pos2D(lat=segment[0][1], lon=segment[0][0])
+        segment_end = Pos2D(lat=segment[1][1], lon=segment[1][0])
+        return segment_start.distance(segment_end) / 2
+
+    def spawn_aircraft(
         self,
         possible_routes: list[Route],
         callsign: str,
@@ -235,11 +264,9 @@ class Infinite(
             spawn_distance_behind_fix: float
                 how far behind the first fix to spawn
         """
-        sector_name = sorted(self.airspace.sectors.keys())[0]
-        if len(self.airspace.sectors[sector_name].volumes) == 0:
+        if len(self.airspace.sectors[self.sector_name].volumes) == 0:
             raise ValueError("Selected airspace has no Volumes.  Please choose another airspace.")
-        volume = self.airspace.sectors[sector_name].volumes[0]
-        possible_flight_levels = np.arange(volume.min_fl, volume.max_fl + 10, 10, dtype="float")  # ensure floats
+        possible_flight_levels = self.airspace.sectors[self.sector_name].all_ifr_flight_levels(self.fl_limits)
 
         route = self.rng.choice(np.asarray(possible_routes))
         first_fix = self.airspace.fixes.places[route.filed[0]]
@@ -249,103 +276,79 @@ class Infinite(
         speed = self.rng.uniform(self.speed_range[0], self.speed_range[1])
 
         # Laterally offset the aircraft from their spawning point to minimise clashes
-        # Note the distance is chosen based on the length of the segment of the sector boundary
-        # closest to the starting fix.
-        segment = volume.area.nearest_segment_to_point(first_fix)
-        segment_start = Pos2D(lat=segment[0][1], lon=segment[0][0])
-        segment_end = Pos2D(lat=segment[1][1], lon=segment[1][0])
-        segment_length = segment_start.distance(segment_end)
         # Use GeoHelper tool to get offset spawn positions
         gh = self.airspace.geo_helper
         # If aircraft is on route, no lateral offset from route centre line.
         if self.aircraft_on_route:
-            updated_start_pos = (first_fix.lon, first_fix.lat)
+            updated_start_pos = Pos2D(lat=first_fix.lat, lon=first_fix.lon)
             on_route = True
         else:
             # Offset by a random amount, up to half the length of the nearest sector boundary line.
             # since GeoHelper.forward takes (x,y), give it longitude then latitude
-            updated_start_pos = gh.forward(
-                first_fix.lon,
-                first_fix.lat,
-                heading=self.rng.choice(self.lateral_offset_headings[route.filed[0]]),
-                distance=self.rng.uniform(0, segment_length / 2),
+            updated_start_pos = laterally_offset_start_point(
+                airspace=self.airspace, route=route, offset_range=(0, self.max_lateral_offset(route)), rng=self.rng
             )
             on_route = False
 
         heading = first_fix.bearing_to(self.airspace.fixes.places[route.filed[1]])
         # Now offset the spawning point "backwards" from the starting fix
         # (where "backwards" is defined as 180 degrees from aircraft heading)
+        # (Note that GeoHelper.forward expects and returns (lon,lat)).
         updated_start_pos = gh.forward(
-            updated_start_pos[0],
-            updated_start_pos[1],
+            updated_start_pos.lon,
+            updated_start_pos.lat,
             heading=(heading + 180.0) % 360,
             distance=spawn_distance_behind_fix,
         )
         # pos3d will have latitude then longitude.
-        pos = Pos3D(updated_start_pos[1], updated_start_pos[0], entry_flight_level)
-        flight_plan = FlightPlan(route)
-        coordination_entry = Coordination(
+        pos = Pos3D(lat=updated_start_pos[1], lon=updated_start_pos[0], fl=entry_flight_level)
+        aircraft, coordination_entry, coordination_exit = CoordinationsManager.aircraft_with_coordinations(
             callsign=callsign,
-            from_sector="background",
-            to_sector=sector_name,
-            fl=entry_flight_level,
-            fix=route.filed[0],
-            direction="Horizontal",
+            pos=pos,
+            heading=heading,
+            speed=speed,
+            route=route,
+            sector_name=self.sector_name,
+            entry_fl=entry_flight_level,
+            exit_fl=exit_flight_level,
+            airspace=self.airspace,
+            on_route=on_route,
+            prev_sector="background",
+            next_sector="background",
+            typeof_aircraft=self.typeof_aircraft,
         )
-
-        coordination_exit = Coordination(
-            callsign=callsign,
-            from_sector=sector_name,
-            to_sector="background",
-            fl=exit_flight_level,
-            fix=route.filed[-1],
-            direction="Horizontal",
-        )
-
-        # generate the Aircraft instance
-        aircraft = self.typeof_aircraft(
-            pos.lat,
-            pos.lon,
-            pos.fl,
-            heading,
-            flight_plan,
-            callsign,
-            selected_fl=int(pos.fl),
-            current_sector=sector_name,
-        )
-        aircraft.speed_tas = speed
-        aircraft.selected_instructions.cas = speed
-        aircraft.on_route = on_route
 
         return aircraft, coordination_entry, coordination_exit
 
-    def setup_lateral_offset_headings(self) -> dict[str, tuple[float, float]]:
+    def furthest_start_points(self) -> list[Pos2D]:
         """
-        Create a dictionary of headings - two for each spawn point which can be used to offset the aircraft position
-        on spawning.
+        The start points spawn_aircraft can give that are furthest out on each route: max_lateral_offset to either
+        side of its first fix, or on the fix if aircraft_on_route, for the starter aircraft, and those points moved
+        spawn_distance_behind_fix back along the route, for the aircraft drawn in update. Every other start point is
+        between these.
 
         Returns
         -------
-        lateral_offset_headings: {str:[float, float]} fix name: list of two headings
-            Key is starter fix, value is the two perpendicular headings to the route direction.
+        list[Pos2D]
         """
         gh = self.airspace.geo_helper
-        lateral_offset_headings: dict[str, tuple[float, float]] = {}
-
+        start_points: list[Pos2D] = []
         for route in self.routes:
-            outer, inner = route.filed[:2]
-            inner_fix = self.airspace.fixes.places[inner]
-            outer_fix = self.airspace.fixes.places[outer]
-
-            # Get a perpendicular line between the inner (or boundary) fix and the outer (or spawning) fix
-            perp, _, _ = geometry.get_perpendicular_line(inner_fix, outer_fix)
-
-            # Calculate the heading from the outer (spawning) fix along this perpendicular line in one direction
-            heading_1 = gh.bearing_to(lat=perp[0], lon=perp[1], lat_origin=outer_fix.lat, lon_origin=outer_fix.lon)
-            # and the opposite direction
-            heading_2 = (heading_1 + 180.0) % 360
-            lateral_offset_headings[outer] = (heading_1, heading_2)
-        return lateral_offset_headings
+            first_fix = self.airspace.fixes.places[route.filed[0]]
+            second_fix = self.airspace.fixes.places[route.filed[1]]
+            # aircraft start up to max_lateral_offset to either side of the route, or on it if aircraft_on_route
+            offset = 0.0 if self.aircraft_on_route else self.max_lateral_offset(route)
+            # backwards along the route, as in spawn_aircraft: opposite to the heading from the first fix to the second
+            backwards = (first_fix.bearing_to(second_fix) + 180.0) % 360
+            # the points at the largest offset to either side, or the first fix twice if on route. Smaller offsets
+            # are between these two, on the line joining them.
+            for offset_heading in geometry.get_perpendicular_headings(first_fix, second_fix, gh):
+                lon, lat = gh.forward(first_fix.lon, first_fix.lat, heading=offset_heading, distance=offset)
+                # 0 for the starter aircraft, spawn_distance_behind_fix for the aircraft drawn in update
+                for distance in (0.0, self.spawn_distance_behind_fix):
+                    point_lon, point_lat = gh.forward(lon, lat, heading=backwards, distance=distance)
+                    start_points.append(Pos2D(lat=point_lat, lon=point_lon))
+        return start_points
 
     def add_starting_aircraft(self, event_handler: TEventHandler) -> TEventHandler:
         """
@@ -376,10 +379,10 @@ class Infinite(
             callsign = f"AIR-0{self.next_callsign_number}"
 
             # spawn these aircraft on their starting fixes, rather than behind
-            aircraft, entry_coord, exit_coord = self.create_aircraft_with_coordinations(
+            aircraft, entry_coord, exit_coord = self.spawn_aircraft(
                 possible_routes, callsign=callsign, spawn_distance_behind_fix=0
             )
-            start_time = pd.to_datetime(float(i), unit="s")
+            start_time = pd.to_datetime(float(self.start_time + i), unit="s")
             aircraft.simulated = True
             # ensure coordinations are in the environment before the aircraft
             event_handler.add_coordination(start_time - timedelta(seconds=1), entry_coord)
@@ -403,7 +406,10 @@ class Infinite(
         """
 
         # create empty event handler
-        event_handler = self.typeof_event_handler(ignore=self.event_handler_ignore_flags)
+        event_handler = self.typeof_event_handler(
+            ignore=self.event_handler_ignore_flags,
+            typeof_aircraft=self.typeof_aircraft,
+        )
 
         # add starter aircraft
         event_handler = self.add_starting_aircraft(event_handler)
@@ -452,6 +458,9 @@ Creating Infinite Scenario
             penumbra_lat=self.lateral_buffer_distance,
             log_filename=log_filename,
         )
+        # the environment manager removes aircraft outside its penumbra, so widen it to fit every start point. Those
+        # between the furthest ones can bulge out by a fraction of a metre, which the margin covers.
+        em.expand_penumbra_to_include(self.furthest_start_points(), margin_nmi=0.1)
 
         em.initialise_env_with_event_handler()
 
@@ -491,31 +500,37 @@ Creating Infinite Scenario
         time_since_last_spawn = env_manager.environment.time - self.last_spawn_time
         if time_since_last_spawn < self.min_spawn_delta:
             return env_manager
-        # Loop through each second since last spawn, do Poisson trial on each to see if we
-        # will spawn
+        # Do a Poisson trial for each second since the last trials, to see how many aircraft to spawn.
+        # Seconds within min_spawn_delta of the last spawn are drawn at the next update that can spawn.
+        num_seconds = int(env_manager.environment.time - self.last_draw_time)
+        self.last_draw_time += num_seconds
         num_to_spawn = 0
-        for _ in range(int(time_since_last_spawn)):
+        for _ in range(num_seconds):
             num_to_spawn += self.rng.poisson(self.current_spawn_rate)
 
         for _ in range(num_to_spawn):
             spawn_time = env_manager.environment.time + 6
             next_callsign = f"AIR-{self.next_callsign_number:02d}"
+            # aircraft spawned earlier, including in this update, that aren't in the environment yet
+            waiting_aircraft = [ac for time, ac in self.waiting_aircraft if time > env_manager.environment.time]
 
             # spawn these aircraft behind their starting fixes
             safe_to_spawn = False
             attempt_count = 0
             while True:
-                aircraft, entry_coord, exit_coord = self.create_aircraft_with_coordinations(
+                aircraft, entry_coord, exit_coord = self.spawn_aircraft(
                     self.routes, callsign=next_callsign, spawn_distance_behind_fix=self.spawn_distance_behind_fix
                 )
-                safe_to_spawn = check_safe_to_spawn(aircraft, env_manager.environment, self.spawn_distance_threshold)
+                safe_to_spawn = check_safe_to_spawn(
+                    aircraft, env_manager.environment, self.spawn_distance_threshold, waiting_aircraft
+                )
                 attempt_count += 1
                 if safe_to_spawn or attempt_count > self.max_spawn_attempts:
                     break
             # if we couldn't find a safe way in max_spawn_attempts tries, just continue.
             if not safe_to_spawn:
                 continue
-            self.aircraft_to_add.append((spawn_time, aircraft))
+            self.waiting_aircraft.append((spawn_time, aircraft))
             self.next_callsign_number += 1
             self.last_spawn_time = spawn_time
 
@@ -528,43 +543,9 @@ Creating Infinite Scenario
             env_manager.event_handler.add_coordination(spawn_time - timedelta(seconds=1), exit_coord)
             env_manager.event_handler.add_aircraft(spawn_time, aircraft)
 
-        # If the time has come to add aircraft to env manager, do it now.
-        for ac in self.aircraft_to_add:
-            if env_manager.environment.time >= ac[0]:
-                env_manager.environment.aircraft[ac[1].callsign] = ac[1]
-                self.aircraft_to_add.remove(ac)
+        self.waiting_aircraft = [ac for ac in self.waiting_aircraft if env_manager.environment.time < ac[0]]
 
         return env_manager
-
-    @staticmethod
-    def create_airspace(scenario_name: str) -> tuple[Airspace, list[Route]]:
-        """
-        Create specified airspace.
-
-        Parameters
-        ----------
-        scenario_name: str
-            This is used to identify the sector/airspace.
-
-        Returns
-        --------
-        tuple[Airspace, list[Route]]
-            tuple of the Airspace object and a list of allowed Routes
-        """
-        match scenario_name:
-            case "I-Sector":
-                airspace, routes = ArtificialAirspace("i").generate_airspace()
-            case "X-Sector":
-                airspace, routes = ArtificialAirspace("x").generate_airspace()
-            case "Xplus-Sector":
-                airspace, routes = ArtificialAirspace("xplus").generate_airspace()
-            case "Y-Sector":
-                airspace, routes = ArtificialAirspace("y").generate_airspace()
-            case "Two Sector":
-                airspace, routes = ArtificialAirspace("two").generate_airspace()
-            case _:
-                raise ValueError(f"Scenario name {scenario_name} unknown")
-        return airspace, routes
 
     @classmethod
     def setup(
@@ -581,13 +562,22 @@ Creating Infinite Scenario
         save_chunk_interval: timedelta | None = None,
         random_seed: int | None = None,
         num_starter_aircraft: int = 2,
-        initial_spawn_rate: float = 0.01,
+        initial_spawn_rate: float = 0.03,
         spawn_rate_increment: float = 0,
-        spawn_rate_increase_interval: float | None = None,
+        spawn_rate_increase_interval: float = 300.0,
         max_spawn_rate: float = 0.1,
         total_time_seconds: float | None = None,
         speed_range: tuple[float, float] | None = None,
         spawn_distance_threshold: float = 10.0,
+        spawn_distance_behind_fix: float = 10.0,
+        max_spawn_attempts: int = 10,
+        min_spawn_delta: float = 6.0,
+        automatic_outcomm: bool = True,
+        aircraft_on_route: bool = False,
+        vertical_buffer_distance: float | int = 500,
+        lateral_buffer_distance: float | int = 20,
+        fl_limits: tuple[int, int] = (50, 400),
+        typeof_airspace_loader: type[TAirspaceLoader] = AirspaceLoader,
         typeof_environment_manager: type[TEnvironmentManager] = EnvironmentManager,
         typeof_event_handler: type[TEventHandler] = EventHandler,
         typeof_aircraft: type[TAircraft] = Aircraft,
@@ -629,46 +619,94 @@ Creating Infinite Scenario
             Average frequency (in Hz) of spawning new aircraft
         spawn_rate_increment: float
             Spawn rate will change by this number at set intervals
-        spawn_rate_increase_interval: int
-            If specified, time in seconds between spawn rate increases
+        spawn_rate_increase_interval: float
+            Time in seconds between spawn rate increases. Defaults to 300.0.
         max_spawn_rate: float
             Spawn rate cannot exceed this value
         total_time_seconds: float | None
             Optionally specify the total time in seconds, after which no new aircraft.
-        speed_range: list[float]
+        speed_range: tuple[float, float]
             Optional, if not set, aircraft speeds are set between 350 and 450 knots.
         spawn_distance_threshold: float
             Minimum spawn distance from nearest aircraft with overlapping fl range.
-        typeof_environmentmanager: type[EnvironmentManager], optional
+        spawn_distance_behind_fix: float
+            Distance behind starting fix that an aircraft will spawn
+        max_spawn_attempts: int
+            How many times to try and randomly spawn an aircraft that doesn't clash with existing aircraft
+        min_spawn_delta: float
+            Minimum allowed time (in seconds) between spawns.  Default is 6.0.
+        automatic_outcomm: bool
+            Specify if the scenario manager should automatically outcomm aircraft which leave the sector meeting exit
+            coordination. Defaults to True
+        aircraft_on_route: bool
+            If True, spawned aircraft will not be laterally displaced from their starting fix,
+            and will have "on_route" set to True.  Default is False.
+        vertical_buffer_distance: int or float, default is 500
+            Distance to expand airspace vertical boundary by, in units of FL
+        lateral_buffer_distance: int or float, default is 20
+            Minimum distance to expand airspace lateral boundary by, in units of NMI. Widened to fit the aircraft's
+            start points if they are further out.
+        use_wind: bool
+            Whether the wind, if available, is present in the scenario. Defaults to True.
+        use_forecast: bool
+            Whether the forecasted wind, if available, is present in the scenario. Defaults to True.
+        autosave: bool
+            The scenario will autosave every 5 minutes if True. Defaults to True.
+        attach_context_to_logger: bool
+            Adds the scenario name and scenario category as context to the active logger. This should be set to False if
+            you are initialising multiple simulator classes in the same logger as then the context will be meaningless.
+            Defaults to True.
+        save_log_to_file: bool
+            The log will be saved to file on exit if True. Defaults to True.
+        log_filename: str, optional
+            The name of the log directory. If None, then {category}_{scenario_name}_{the_datetime} is used.
+        predictor: Predictor, optional
+            The Predictor to use for the simulation. If None the default predictor for the
+            scenario type will be used.
+        fl_limits: tuple[int, int], optional
+            The min, max FL at which aircraft can spawn. Default is (50, 400).
+            Note that the airspace itself may have more restrictive limits.
+        typeof_airspace_loader: type[AirspaceLoader], optional
+            If we want to use a derived class of airspace loader, specify here.
+        typeof_environment_manager: type[EnvironmentManager], optional
             If we want to use a derived class of env manager, specify here.
         typeof_aircraft: type[Aircraft], optional
             If we want to use a derived class for the aircraft class, specify here.
         typeof_event_logger: type[EventLogger], optional
             If we want to use a derived class for the event logger, specify here.
-        typeof_eventhandler: type[EventHandler], optional
+        typeof_event_handler: type[EventHandler], optional
             If we want to use a derived class for the Event Handler, specify here.
+        typeof_simulator: type[Simulator], optional
+            If we want to use a derived class for the Simulator, specify here.
+
         Returns
         -------
         Simulator
             A fully configured simulator instance
         """
 
-        airspace, routes = cls.create_airspace(scenario_name)
-
+        airspace, routes, sector_name = typeof_airspace_loader.load(scenario_name)
         sim = cls(
             airspace=airspace,
             routes=routes,
+            sector_name=sector_name,
             random_seed=random_seed,
             num_starter_aircraft=num_starter_aircraft,
             initial_spawn_rate=initial_spawn_rate,
             spawn_rate_increment=spawn_rate_increment,
-            spawn_rate_increase_interval=spawn_rate_increase_interval,
             max_spawn_rate=max_spawn_rate,
+            spawn_rate_increase_interval=spawn_rate_increase_interval,
+            spawn_distance_behind_fix=spawn_distance_behind_fix,
+            max_spawn_attempts=max_spawn_attempts,
+            min_spawn_delta=min_spawn_delta,
+            automatic_outcomm=automatic_outcomm,
+            aircraft_on_route=aircraft_on_route,
             total_time_seconds=total_time_seconds,
             speed_range=speed_range,
             spawn_distance_threshold=spawn_distance_threshold,
-            vertical_buffer_distance=AIRSPACE_SETTINGS["penumbra_fl"],
-            lateral_buffer_distance=AIRSPACE_SETTINGS["penumbra_lat"],
+            vertical_buffer_distance=vertical_buffer_distance,
+            lateral_buffer_distance=lateral_buffer_distance,
+            fl_limits=fl_limits,
             typeof_aircraft=typeof_aircraft,
             typeof_event_logger=typeof_event_logger,
             typeof_event_handler=typeof_event_handler,
@@ -690,7 +728,7 @@ Creating Infinite Scenario
 
         # if needed, fast-forward to the first aircraft entry time, ensuring that it is
         # a multiple of the evolve time-step
-        first_entry_time = sim.manager.event_handler.radar_df.index.min().replace(tzinfo=timezone.utc).timestamp()
+        first_entry_time = sim.manager.event_handler.radar_df.index.min().replace(tzinfo=UTC).timestamp()
 
         time_step = 6.0
 
@@ -773,7 +811,7 @@ Creating Infinite Scenario
             scenario_manager=self,
             env_manager=env_manager,
             projection_centre=self.projection_centre,
-            category=category,
+            category=category if category is not None else "Infinite",
             scenario_name=scenario_name,
             use_wind=use_wind,
             use_forecast=use_forecast,
@@ -787,11 +825,17 @@ Creating Infinite Scenario
         )
 
 
-def check_safe_to_spawn(new_ac: TAircraft, env: Environment, spawn_distance_threshold: float = 10.0) -> bool:
+def check_safe_to_spawn(
+    new_ac: TAircraft,
+    env: Environment,
+    spawn_distance_threshold: float = 10.0,
+    waiting_aircraft: Iterable[Aircraft] = (),
+) -> bool:
     """
-    Check if it is safe to spawn a new aircraft given existing aircraft in the environment.
+    Check if it is safe to spawn a new aircraft given existing aircraft in the environment, and aircraft waiting to be
+    added to it.
 
-    Safe = no existing aircraft are within `spawn_distance_threshold` laterally with level range overlap
+    Safe = no existing or waiting aircraft are within `spawn_distance_threshold` laterally with level range overlap
 
     Parameters
     ----------
@@ -799,6 +843,8 @@ def check_safe_to_spawn(new_ac: TAircraft, env: Environment, spawn_distance_thre
         The new aircraft to be spawned.
     env: Environment
         The existing environment.
+    waiting_aircraft: Iterable[Aircraft]
+        Aircraft that have been spawned but are not in the environment yet. Defaults to none.
 
     Returns
     -------
@@ -809,8 +855,7 @@ def check_safe_to_spawn(new_ac: TAircraft, env: Environment, spawn_distance_thre
     new_ac_sfl = new_ac.selected_fl
 
     new_ac_fl_range = __get_level_range_rounded_to_nearest_10(new_ac_afl, new_ac_sfl)
-    for existing_callsign in env.aircraft:
-        existing_ac = env.aircraft[existing_callsign]
+    for existing_ac in itertools.chain(env.aircraft.values(), waiting_aircraft):
         if existing_ac.current_sector == "background":
             continue
         existing_ac_afl = existing_ac.fl
