@@ -4,7 +4,7 @@ import json
 import typing
 from typing import TypedDict
 
-from bluebird_dt.core import Action
+from bluebird_dt.core import Action, HoldParameters, HoldState
 from bluebird_dt.logger import logger
 from bluebird_dt.utility.convert import (
     timestamp_to_string,
@@ -218,6 +218,12 @@ class Pilot:
 
         aircraft = environment.aircraft[self.callsign]
 
+        if isinstance(action.value, HoldParameters) and action.value.fix not in environment.airspace.fixes.places:
+            raise ValueError(f"Unknown holding fix: {action.value.fix}")
+
+        # any new lateral clearance replaces an active hold
+        holding = aircraft.predictor_params.pop("hold", None) is not None
+
         if action.kind in ["change_heading_by", "change_heading_to", "change_heading_to_by_direction"]:
             match action.kind:
                 case "change_heading_by":
@@ -237,6 +243,20 @@ class Pilot:
 
             aircraft.heading_changing_to = aircraft.selected_instructions.heading
 
+        elif action.kind == "route_direct_to,hold_at_fix":
+            assert isinstance(action.value, HoldParameters)
+            location = environment.airspace.fixes.places[action.value.fix]
+
+            aircraft.cleared_instructions.on_route = False
+            aircraft.selected_instructions.on_route = False
+            aircraft.cleared_instructions.heading = None
+            aircraft.selected_instructions.heading = None
+
+            aircraft.heading_changing_to = aircraft.pos2d().bearing_to(location)
+            aircraft.predictor_params["hold"] = HoldState(
+                parameters=action.value, location=location, inbound_track_deg=action.value.inbound_course_deg
+            )
+
         elif action.kind == "route_direct_to":
             # create a new current route that starts with fix(es) provided in action
             new_current_route = [action.value] if isinstance(action.value, str) else action.value.copy()
@@ -254,6 +274,10 @@ class Pilot:
                     f"\n\tfiled route: {aircraft.flight_plan.route.filed}"
                     f"\n\tcurrent_route: {aircraft.flight_plan.route.current}"
                 )
+                # the fix can't be flown to, so a holding aircraft leaves the hold to resume its route
+                if holding:
+                    aircraft.cleared_instructions.on_route = True
+                    aircraft.selected_instructions.on_route = True
 
             else:
                 last_issued_fix_index = aircraft.flight_plan.route.filed.index(last_issued_fix)

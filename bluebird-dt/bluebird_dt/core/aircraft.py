@@ -8,7 +8,7 @@ from enum import Enum
 
 import typing_extensions
 
-from bluebird_dt.core.action import Action
+from bluebird_dt.core.action import Action, HoldState
 from bluebird_dt.core.flight_plan import FlightPlan
 from bluebird_dt.core.pilot import Pilot
 from bluebird_dt.core.pos2d import Pos2D
@@ -665,7 +665,9 @@ class Aircraft(Comparison):
         aircraft.predictor_params = {}
         if "predictor_params" in data:
             for param_name, param_value in data["predictor_params"].items():
-                aircraft.predictor_params[param_name] = param_value
+                aircraft.predictor_params[param_name] = (
+                    HoldState.model_validate(param_value) if param_name == "hold" else param_value
+                )
 
         return aircraft
 

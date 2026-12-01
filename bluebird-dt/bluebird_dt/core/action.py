@@ -6,9 +6,10 @@ import re
 import typing
 
 import numpy as np
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing_extensions import override
 
+from bluebird_dt.core.pos2d import Pos2D
 from bluebird_dt.mixin import Comparison
 from bluebird_dt.utility.supported_actions import SUPPORTED_ACTIONS
 
@@ -18,7 +19,42 @@ class ClearanceAndResponse(BaseModel):
     pilot_response: str | None
 
 
-ActionValueType = int | float | str | list[str] | tuple[int, str] | tuple[int, str, int] | None
+class HoldParameters(BaseModel):
+    """A racetrack hold at a named fix."""
+
+    fix: str = Field(min_length=1)
+    # None takes the inbound course from the aircraft's track when it first reaches the fix
+    inbound_course_deg: float | None = Field(default=None, ge=0.0, lt=360.0)
+    outbound_time_s: float = Field(default=90.0, gt=0.0)
+    turn_direction: typing.Literal["left", "right"] = "right"
+
+    @override
+    def __str__(self) -> str:
+        return self.model_dump_json()
+
+
+HoldPhase = typing.Literal["direct_to_fix", "turn_outbound", "outbound", "turn_inbound", "inbound"]
+
+
+class HoldState(BaseModel):
+    """An aircraft's progress around its hold, kept in its predictor parameters."""
+
+    parameters: HoldParameters
+    location: Pos2D
+    inbound_track_deg: float | None
+    phase: HoldPhase = "direct_to_fix"
+    outbound_elapsed_s: float = 0.0
+
+    @property
+    def outbound_track_deg(self) -> float:
+        assert self.inbound_track_deg is not None
+        return (self.inbound_track_deg + 180.0) % 360.0
+
+    def data(self) -> dict[str, typing.Any]:
+        return self.model_dump(mode="json")
+
+
+ActionValueType = int | float | str | list[str] | tuple[int, str] | tuple[int, str, int] | HoldParameters | None
 
 
 class Action(Comparison):
@@ -55,6 +91,7 @@ class Action(Comparison):
             Action type. All supported actions are found in the SUPPORTED_ACTIONS dictionary in the utility folder.
 
             - `route_direct_to`: go directly to named Fix(es) on Route (and set to route following)
+            - `route_direct_to,hold_at_fix`: fly directly to a named Fix, then enter a repeating racetrack hold
             - `change_heading_to`: change heading to the specified degrees
             - `change_heading_to_by_direction`: change heading to the specified degrees by turning in a specific
             direction
@@ -81,6 +118,7 @@ class Action(Comparison):
             Allowed values for each Action kind differs:
 
             - `route_direct_to`: str or list[str]
+            - `route_direct_to,hold_at_fix`: HoldParameters, or its JSON representation
             - `change_heading_to`: int
             - `change_heading_to_by_direction`: tuple[int, Literal['left', 'right', 'shortest']]
             - `change_heading_by`: int
@@ -160,6 +198,7 @@ class Action(Comparison):
         # raise error if value is None for action kinds that need a value
         if value is None and self.kind in [
             "route_direct_to",
+            "route_direct_to,hold_at_fix",
             "change_heading_to",
             "change_heading_by",
             "change_flight_level_to",
@@ -179,7 +218,13 @@ class Action(Comparison):
         ]:
             raise Exception(f"Value cannot be None for action kind {self.kind}")
 
-        if "level_by_fix" in self.kind:
+        if self.kind == "route_direct_to,hold_at_fix":
+            if isinstance(value, str):
+                value = HoldParameters.model_validate_json(value)
+            if not isinstance(value, HoldParameters):
+                raise ValueError(f"Action value must be HoldParameters for {self.kind}. Got {type(value)}.")
+            self._value = value
+        elif "level_by_fix" in self.kind:
             # first, check if it is a string (from the clearance df) and convert it back to a tuple.
             # the string should be of the form "(int/float, 'str')"
             if isinstance(value, str):
@@ -355,6 +400,8 @@ class Action(Comparison):
 
         if "level_by_fix" in kind or kind == "change_heading_to_by_direction":
             value = tuple(value)
+        elif kind == "route_direct_to,hold_at_fix":
+            value = HoldParameters.model_validate(value)
 
         voice_representation: str | None = data.get("voice_representation", None)
         text_representation: str | None = data.get("text_representation", None)
@@ -385,7 +432,7 @@ class Action(Comparison):
         return {
             "callsign": self.callsign,
             "kind": self.kind,
-            "value": self.value,
+            "value": self.value.model_dump() if isinstance(self.value, HoldParameters) else self.value,
             "agent": self.agent,
             "text_representation": (
                 None if self.text_representation is None else self.text_representation.model_dump()

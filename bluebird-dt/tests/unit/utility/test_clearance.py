@@ -1,7 +1,7 @@
 import logging
 import pytest
 
-from bluebird_dt.core import Action, Environment
+from bluebird_dt.core import Action, Environment, HoldParameters
 from bluebird_dt.utility.clearance import (
     add_phraseology,
     beautify_callsign,
@@ -311,6 +311,24 @@ def test_change_mach_clearance(env: Environment):
             "speed mach zero decimal eight alpha india romeo zero",
             env,
             )
+
+
+def test_hold_clearance(env: Environment):
+    action = Action(
+        "AIR0",
+        "route_direct_to,hold_at_fix",
+        HoldParameters(fix="ALPHA", outbound_time_s=90.0, turn_direction="right"),
+    )
+
+    assert_action_voice_and_text(
+        action,
+        "AIR0 hold at ALPHA right hand outbound time 1.5 minutes",
+        "hold at ALPHA right hand outbound time 1.5 minutes AIR0",
+        "alpha india romeo zero hold at ALPHA right hand outbound time 1.5 minutes",
+        "hold at ALPHA right hand outbound time 1.5 minutes alpha india romeo zero",
+        env,
+    )
+
 
 def test_outcomm_clearance(env: Environment):
     action = Action("AIR0", "outcomm", None)
