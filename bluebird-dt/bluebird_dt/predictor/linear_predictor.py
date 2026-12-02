@@ -35,12 +35,6 @@ from bluebird_dt.utility.performance import (
 )
 
 
-@functools.lru_cache(maxsize=1024)
-def _mach_cas_transition_altitude(mach: float, cas_mps: float, delta_T: float) -> float:
-    """`mach_cas_trans_altitude`, cached: its inputs take very few distinct values."""
-    return mach_cas_trans_altitude(mach, cas_mps, delta_T=delta_T)
-
-
 class LinearPredictor(Predictor):
     """
     Evolves Aircraft with constant speed and vertical speed along their heading. A turn model can be turned on or off,
@@ -397,7 +391,7 @@ class LinearPredictor(Predictor):
         else:
             mach_trans = aircraft.selected_instructions.mach
 
-        mach_cas_transition_altitude = _mach_cas_transition_altitude(mach_trans, cas_trans * KT_TO_MPS, self.delta_T)
+        mach_cas_transition_altitude = mach_cas_trans_altitude(mach_trans, cas_trans * KT_TO_MPS, delta_T=self.delta_T)
         current_altitude_Hp = aircraft.fl * FL_TO_M
         transition_delta = current_altitude_Hp - mach_cas_transition_altitude
         return transition_delta < 0
