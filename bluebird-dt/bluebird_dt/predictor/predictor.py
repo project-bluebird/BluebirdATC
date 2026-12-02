@@ -452,7 +452,8 @@ class Predictor(ABC):
         # Update position of the aircraft using the midpoint bearing. This gives better
         # accuracy when aircraft is turning than using a simple forward extrapolation.
         # Same as `pos.forward(delta_s, mid_point_bearing)`, without building a Pos2D
-        # for the result (float() matches the conversion Pos2D would apply).
+        # for the result (float() matches the conversion Pos2D would apply). Unlike
+        # Pos2D, this skips the check that the latitude and longitude are in range.
         delta_s = ground_speed * (time_evolve / 3600.0)
         lon, lat = Pos2D.geo_helper.forward(pos.lon, pos.lat, heading=mid_point_bearing, distance=delta_s)
 

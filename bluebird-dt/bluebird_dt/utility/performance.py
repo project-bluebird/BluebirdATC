@@ -79,10 +79,11 @@ def get_performance_table_with_maxima(
     tables = {}
     for aircraft_type, table in get_performance_table(path=path).items():
         with_maxima = dict(table)
-        for key, value in table.items():
-            if key.startswith(("cas_", "mach_")) and isinstance(value, list):
-                values = [speed for speed in value if speed is not None]
-                with_maxima[f"max_{key}"] = max(values) if values else None
+        for flight_state in STATE_LABELS:
+            for key in lateral_speed_keys(flight_state):
+                if isinstance(table.get(key), list):
+                    values = [speed for speed in table[key] if speed is not None]
+                    with_maxima[f"max_{key}"] = max(values) if values else None
         tables[aircraft_type] = with_maxima
     return tables
 
