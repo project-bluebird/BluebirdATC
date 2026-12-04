@@ -13,7 +13,7 @@ requires-python = ">=3.11,<3.15"
 dependencies = [
   "bluebird-dt==0.4.0",
   "fastapi>=0.165.0,<0.166",
-  "lxml-html-clean>=0.4.4",
+  "lxml-html-clean>=0.4.7",
   "uvicorn>=0.53.0,<0.54",
 ]
 
