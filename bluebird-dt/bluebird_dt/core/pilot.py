@@ -6,6 +6,7 @@ from typing import TypedDict
 
 from bluebird_dt.core import Action
 from bluebird_dt.logger import logger
+from bluebird_dt.utility.constants import QNE
 from bluebird_dt.utility.convert import indicated_altitude_to_pressure_altitude, timestamp_to_string
 from bluebird_dt.utility.number import round_nearest
 from bluebird_dt.utility.supported_actions import SUPPORTED_ACTIONS
@@ -350,7 +351,7 @@ class Pilot:
         elif action.kind == "change_flight_level_by":
             cleared_fl = aircraft.fl + action.value
         elif action.kind == "change_altitude_to":
-            altitude_ft, qnh = action.value
+            altitude_ft = action.value
             if altitude_ft % 500 != 0:
                 rounded_altitude_ft = round_nearest(altitude_ft, 500)
                 logger.warning(
@@ -359,7 +360,9 @@ class Pilot:
                     stacklevel=2,
                 )
                 altitude_ft = rounded_altitude_ft
-            cleared_fl = indicated_altitude_to_pressure_altitude(altitude_ft, qnh)
+
+            # For now assume a global QNH of 1013.25
+            cleared_fl = indicated_altitude_to_pressure_altitude(altitude_ft, QNE)
         else:
             cleared_fl = action.value
 

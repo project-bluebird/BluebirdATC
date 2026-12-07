@@ -106,7 +106,7 @@ class Action(Comparison, typing.Generic[TSector]):
             - `message`: str
             - `expect_level_by_fix,climb`: tuple[int, str, int]
             - `expect_level_by_fix,descend`: tuple[int, str, int]
-            - `change_altitude_to`: tuple[int, int]
+            - `change_altitude_to`: int
 
         agent: str, optional
             Optional string indicating who sent the Action. In the case of having multiple
@@ -274,18 +274,7 @@ class Action(Comparison, typing.Generic[TSector]):
                 )
             self._value = value
         elif self.kind == "change_altitude_to":
-            if isinstance(value, str):
-                value = ast.literal_eval(value)
-            if (
-                not isinstance(value, tuple)
-                or len(value) != 2
-                or not isinstance(value[0], int | float)
-                or not isinstance(value[1], int | float)
-            ):
-                raise ValueError(
-                    f"Action value must be a tuple[int, int] for {self.kind}. Got {value} of type {type(value)}"
-                )
-            self._value = value
+            self._value = int(float(value))
 
     @staticmethod
     def from_str(s: str) -> Action:
@@ -375,7 +364,7 @@ class Action(Comparison, typing.Generic[TSector]):
         kind = data["kind"]
         value = data["value"]
 
-        if "level_by_fix" in kind or kind == "change_heading_to_by_direction" or kind == "change_altitude_to":
+        if "level_by_fix" in kind or kind == "change_heading_to_by_direction":
             value = tuple(value)
 
         voice_representation: str | None = data.get("voice_representation", None)

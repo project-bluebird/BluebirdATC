@@ -53,6 +53,10 @@ def make_random_fl() -> int:
     """Return a flight level between 50 and 300"""
     return random.choice(range(50, 310, 10))
 
+def make_random_alt() -> int:
+    """Return an altitude between 500 and 10000"""
+    return random.choice(range(500, 10500, 500))
+
 
 def make_random_min_max_fl() -> tuple[int, int]:
     """Returns two unique flight levels between 50 and 300"""
@@ -567,7 +571,7 @@ def make_action(kind: str) -> Action:
                 make_random_fl()
                 )
     if kind == "change_altitude_to":
-        value = (random.randrange(1000, 10000, 500), random.randint(950, 1050))
+        value = make_random_alt()
     agent = random.choice(["Smith", "Bond", "Powers", "J"])
     clearance = " ".join((callsign, kind, str(value), agent))
     pilot_response = " ".join((kind, str(value), agent, callsign))

@@ -13,6 +13,7 @@ from bluebird_dt.core import (
 )
 from bluebird_dt.core.action import ActionValueType
 from bluebird_dt.logger import logger
+from bluebird_dt.utility.constants import QNE
 from bluebird_dt.utility.convert import indicated_altitude_to_pressure_altitude
 
 phonetic = {
@@ -791,11 +792,9 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
                 clearance_parts.extend(["descend flight level", str(value[0]), "level abeam", value[1]])
 
         case "change_altitude_to":
-            assert isinstance(value, tuple)
-            altitude_ft, qnh = value
             # Altitude is in feet, aircraft.fl is in flight levels (hundreds of feet)
-            direction = "climb" if indicated_altitude_to_pressure_altitude(altitude_ft, qnh) > fl else "descend"
-            clearance_parts.extend([direction, "altitude", f"{int(altitude_ft)} feet", "QNH", str(int(qnh))])
+            direction = "climb" if indicated_altitude_to_pressure_altitude(value, QNE) > fl else "descend"
+            clearance_parts.extend([direction, "altitude", f"{int(value)} feet"])
 
         # lateral actions: "route_direct_to", "change_heading_to", "change_heading_by", "maintain_current_heading",
         #                  "change_cas_to", "change_mach_to"
@@ -978,20 +977,14 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
             )
 
         case "change_altitude_to":
-            assert isinstance(value, tuple)
-            altitude_ft, qnh = value
             # Altitude is in feet, aircraft.fl is in flight levels (hundreds of feet)
-            direction = (
-                "climb" if indicated_altitude_to_pressure_altitude(altitude_ft, qnh) > fl else DESCEND_PHRASEOLOGY
-            )
+            direction = "climb" if indicated_altitude_to_pressure_altitude(value, QNE) > fl else DESCEND_PHRASEOLOGY
             clearance_parts.extend(
                 [
                     direction,
                     "altitude",
-                    altitude_phraseology(int(altitude_ft)),
+                    altitude_phraseology(int(value)),
                     "feet",
-                    "q n h",
-                    spell_phonetically(str(int(qnh))),
                 ]
             )
 

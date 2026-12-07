@@ -118,29 +118,29 @@ def test_descend_clearance(env: Environment):
             )
 
 def test_descend_altitude_clearance(env: Environment):
-    action = Action("AIR0", "change_altitude_to", (5000, 1013))
+    action = Action("AIR0", "change_altitude_to", 5000)
     assert env.aircraft["AIR0"].fl > 50
 
     assert_action_voice_and_text(
             action,
-            "AIR0 descend altitude 5000 feet QNH 1013",
-            "descend altitude 5000 feet QNH 1013 AIR0",
-            "alpha india romeo zero dee send altitude five thousand feet q n h wun zero wun tree",
-            "dee send altitude five thousand feet q n h wun zero wun tree alpha india romeo zero",
+            "AIR0 descend altitude 5000 feet",
+            "descend altitude 5000 feet AIR0",
+            "alpha india romeo zero dee send altitude five thousand feet",
+            "dee send altitude five thousand feet alpha india romeo zero",
             env,
             )
 
 
 def test_climb_altitude_clearance(env: Environment):
     env.aircraft["AIR0"].fl = 30.0
-    action = Action("AIR0", "change_altitude_to", (6500, 998))
+    action = Action("AIR0", "change_altitude_to", 6500)
 
     assert_action_voice_and_text(
             action,
-            "AIR0 climb altitude 6500 feet QNH 998",
-            "climb altitude 6500 feet QNH 998 AIR0",
-            "alpha india romeo zero climb altitude six thousand five hundred feet q n h niner niner eight",
-            "climb altitude six thousand five hundred feet q n h niner niner eight alpha india romeo zero",
+            "AIR0 climb altitude 6500 feet",
+            "climb altitude 6500 feet AIR0",
+            "alpha india romeo zero climb altitude six thousand five hundred feet",
+            "climb altitude six thousand five hundred feet alpha india romeo zero",
             env,
             )
 
