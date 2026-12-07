@@ -7,6 +7,7 @@ from bluebird_gymnasium.utils.types import ACStateTracker, PositionStatus
 
 VIEW_TYPES = list(ViewType)
 
+
 @pytest.mark.parametrize("view_type", VIEW_TYPES)
 def test_step_archives_aircraft_beyond_exit_threshold(view_type: ViewType):
     """An aircraft due to be archived is moved from `ac_tracker` to `ac_archived`.
@@ -57,6 +58,7 @@ def test_step_archives_aircraft_beyond_exit_threshold(view_type: ViewType):
             assert archived.pos_status == PositionStatus.EXIT_REACHED
             assert archived.dist_away_from_sector_exit > DISTANCE_AWAY_FROM_EXIT_THRESHOLD
             break
+
 
 @pytest.mark.parametrize("view_type", VIEW_TYPES)
 def test_step_archive_and_deleted_aircraft(view_type: ViewType):
