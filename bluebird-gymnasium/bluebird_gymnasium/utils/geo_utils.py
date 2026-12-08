@@ -1307,8 +1307,7 @@ def line_parallel(line_1: Line | NamedLine, line_2: Line | NamedLine, epsilon: f
     Determines the parallelism by
     (i)  checking whether two lines have the same gradient/slope, approximated
          using the angular equality of the lines. for each line, the angle is
-         computed as bearing from the start to the finish position of the line
-         line.
+         computed as bearing from the start to the finish position of the line.
     (ii) and, checking whether the lines are *latitudinally* separated.
 
     Args:
@@ -1328,14 +1327,19 @@ def line_parallel(line_1: Line | NamedLine, line_2: Line | NamedLine, epsilon: f
     line_2_angle = line_2[0].bearing_to(line_2[1])
     angular_diff = angle_diff(line_1_angle, line_2_angle)
 
-    line_2_angle_reverse = angle_diff(line_2_angle, 180)
+    line_2_angle_reverse = (line_2_angle + 180) % 360
     angular_diff2 = angle_diff(line_1_angle, line_2_angle_reverse)
 
     if angular_diff <= epsilon or angular_diff2 <= epsilon:
-        # step 2: check for latitudinal separation
+        # step 2: check for latitudinal separation. the lines are colinear
+        # (not parallel) if line 2 lies ahead of or behind line 1.
         bearing = line_1[0].bearing_to(line_2[0])
 
-        parallel_status = angle_diff(bearing, line_1_angle) > epsilon
+        forward_reference = line_1_angle
+        reverse_reference = (forward_reference + 180) % 360
+        parallel_status = (
+            angle_diff(bearing, forward_reference) > epsilon and angle_diff(bearing, reverse_reference) > epsilon
+        )
 
     else:
         parallel_status = False
@@ -1349,8 +1353,7 @@ def line_colinear(line_1: Line | NamedLine, line_2: Line | NamedLine, epsilon: f
     Determines the colinearity by:
     (i)  checking whether two lines have the same gradient/slope, approximated
          using the angular equality of the lines. for each line, the angle is
-         computed as bearing from the start to the finish position of the line
-         line.
+         computed as bearing from the start to the finish position of the line.
     (ii) and, checking whether the lines are *longitudinally* separated or
          directly overlapping.
 
