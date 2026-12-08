@@ -1,7 +1,7 @@
 import logging
 import pytest
 
-from bluebird_dt.core import Action, Aircraft, Pilot, QueueItem
+from bluebird_dt.core import Action, Aircraft, HoldParameters, HoldState, Pilot, QueueItem
 
 
 def test_init():
@@ -253,6 +253,50 @@ def test_receive_check_process_single_action(generate_simple_environment):
     assert aircraft.previous_sector == initial_sector
     # only one named sector in generate_simple_environment so new current sector is "background"
     assert aircraft.current_sector == "background"
+
+
+def test_hold_action_and_lateral_cancellation(generate_simple_environment):
+    environment = generate_simple_environment
+    aircraft = environment.aircraft["AIR0"]
+    hold_fix = next(iter(environment.airspace.fixes.places))
+    hold = HoldParameters(fix=hold_fix, outbound_time_s=45, turn_direction="left")
+
+    aircraft.pilot.receive_actions([Action(aircraft.callsign, "route_direct_to,hold_at_fix", hold)], environment)
+    aircraft.pilot.process_actions(environment)
+
+    assert aircraft.predictor_params["hold"] == HoldState(
+        parameters=hold, location=environment.airspace.fixes.places[hold_fix], inbound_track_deg=None
+    )
+    assert aircraft.on_route is False
+
+    aircraft.pilot.receive_actions([Action(aircraft.callsign, "maintain_current_heading", 0)], environment)
+    aircraft.pilot.process_actions(environment)
+
+    assert "hold" not in aircraft.predictor_params
+
+
+def test_off_route_direct_resumes_route_from_hold(generate_simple_environment):
+    environment = generate_simple_environment
+    aircraft = environment.aircraft["AIR0"]
+    off_route_fix = next(fix for fix in environment.airspace.fixes.places if fix not in aircraft.flight_plan.route.filed)
+
+    aircraft.pilot.process_lateral_actions(
+        Action(aircraft.callsign, "route_direct_to,hold_at_fix", HoldParameters(fix=off_route_fix)), environment
+    )
+    aircraft.pilot.process_lateral_actions(Action(aircraft.callsign, "route_direct_to", off_route_fix), environment)
+
+    assert "hold" not in aircraft.predictor_params
+    assert aircraft.on_route is True
+
+
+def test_hold_rejects_unknown_fix(generate_simple_environment):
+    environment = generate_simple_environment
+    aircraft = environment.aircraft["AIR0"]
+    action = Action(aircraft.callsign, "route_direct_to,hold_at_fix", HoldParameters(fix="NOT_A_FIX"))
+
+    aircraft.pilot.receive_actions([action], environment)
+    with pytest.raises(ValueError, match="Unknown holding fix"):
+        aircraft.pilot.process_actions(environment)
 
 
 def test_pilot_from_complete_json():

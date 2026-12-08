@@ -2277,7 +2277,7 @@ def update_aircraft_internals(
         aircraft.simulated = row.simulated
         aircraft.current_sector = row.current_sector
         aircraft._previous_sector = row.previous_sector
-        aircraft.predictor_params = row.predictor_params
+        aircraft.predictor_params = Aircraft.predictor_params_from_data(row.predictor_params)
         aircraft.percentile_rank_dict = row.percentile_rank_dict
 
         # TODO: need to handle pilot type in a better way

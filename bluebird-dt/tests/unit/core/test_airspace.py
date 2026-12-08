@@ -958,6 +958,25 @@ def test_closest_forward_fix_near_last_fix(generate_i_air0_south):
     assert closest_fix_out is None
 
 
+def test_closest_forward_fix_coincident_fixes(generate_i_air0_south):
+    """Test forward_fix ignores the zero-length leg between fixes at the same location, e.g. an airport on a fix"""
+    airspace, aircraft = generate_i_air0_south
+
+    fire = airspace.fixes.places["FIRE"]
+    airspace.fixes.places = {**airspace.fixes.places, "FIRE_AIRPORT": Pos2D(fire.lat, fire.lon)}
+
+    # only the zero-length leg left
+    aircraft.lat, aircraft.lon = fire.lat + 1.0, fire.lon
+    assert airspace.closest_forward_fix(aircraft, 0, route_fixes=["FIRE", "FIRE_AIRPORT"]) == "FIRE"
+    aircraft.lat, aircraft.lon = fire.location
+    assert airspace.closest_forward_fix(aircraft, 1.0, route_fixes=["FIRE", "FIRE_AIRPORT"]) is None
+
+    # a longer route ending in the zero-length leg
+    water = airspace.fixes.places["WATER"]
+    aircraft.lat, aircraft.lon = water.location
+    assert airspace.closest_forward_fix(aircraft, 1.0, route_fixes=["WATER", "FIRE", "FIRE_AIRPORT"]) == "FIRE"
+
+
 def test_closest_forward_fix_looping_bug(generate_thunderdome):
     """Demonstrate fixed bug in closest_forward_fix when a route looped back on itself"""
     airspace, routes = generate_thunderdome

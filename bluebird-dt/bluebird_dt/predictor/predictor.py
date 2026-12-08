@@ -6,8 +6,8 @@ from math import degrees, radians, tan
 
 import numpy as np
 
-from bluebird_dt.core import Aircraft, Fixes, Pos2D, Pos4D
-from bluebird_dt.core.wind import WindField
+from bluebird_dt.core import Aircraft, Fixes, HoldState, Pos2D, Pos4D
+from bluebird_dt.core.wind import WindField, WindVector
 from bluebird_dt.utility.constants import G_ACC
 from bluebird_dt.utility.convert import (
     KT_TO_MPS,
@@ -19,6 +19,13 @@ from bluebird_dt.utility.performance import get_aircraft_key_mapping
 
 # Default rate of turn (in degrees per second) - used for heading change turns (i.e. not route turns)
 DEFAULT_RATE_OF_TURN = 1.5
+
+# Holds are flown at 3 degrees per second, or at 25 degrees of bank if that is less (ICAO 8168)
+HOLD_RATE_OF_TURN = 3.0
+HOLD_MAX_BANK_ANGLE = 25.0
+# holds change phase at the fix and at the end of each turn and leg, so a coarse timestep is split into steps of at
+# most this many seconds to avoid missing those changes or flying one phase for the whole step
+HOLD_MAX_INTEGRATION_STEP = 1.0
 
 # Threshold difference (in degrees) between requested heading and actual heading. Below this threshold
 # the heading is automatically updated, without an explicit use of a turn model.
@@ -289,7 +296,15 @@ class Predictor(ABC):
             Flag indicating whether to use turn model or just instantaneously update heading. Default is True.
         """
 
-        if use_turn_model:
+        # holds rely on fixed-rate turns, even if ordinary heading changes are instantaneous
+        if aircraft.predictor_params.get("hold") is not None:
+            full_steps, remainder = divmod(time_evolve, HOLD_MAX_INTEGRATION_STEP)
+            for _ in range(int(full_steps)):
+                self.update_position_with_turn_model(aircraft, HOLD_MAX_INTEGRATION_STEP, wind_field)
+            if remainder > 0.0:
+                self.update_position_with_turn_model(aircraft, remainder, wind_field)
+
+        elif use_turn_model:
             self.update_position_with_turn_model(aircraft, time_evolve, wind_field)
 
         else:
@@ -315,6 +330,11 @@ class Predictor(ABC):
         )
 
         ground_speed, ground_track_angle = ground_speed_from_tas(horizontal_speed_kts, aircraft.heading, wind_vector)
+
+        hold: HoldState | None = aircraft.predictor_params.get("hold")
+        if hold is not None:
+            self.update_hold_guidance(aircraft, hold, ground_track_angle, horizontal_speed_kts, wind_vector)
+        hold_turn = hold is not None and hold.phase in ("turn_outbound", "turn_inbound")
 
         # If route-following, check if we need to increment the next_fix_index.
         if aircraft.on_route:
@@ -394,6 +414,9 @@ class Predictor(ABC):
             current_bearing = ground_track_angle
 
             rate_of_turn = aircraft.rate_of_turn if aircraft.rate_of_turn else DEFAULT_RATE_OF_TURN
+            if hold_turn:
+                bank_limited_rate = G_ACC * tan(radians(HOLD_MAX_BANK_ANGLE)) / (horizontal_speed_kts * KT_TO_MPS)
+                rate_of_turn = min(HOLD_RATE_OF_TURN, degrees(bank_limited_rate))
             # If have started a route turn, then continue the turn at same radius. So calculate the rate of turn
             # from ground speed and turn radius. This means that speed changes won't affect the turn radius.
             if aircraft.on_route and aircraft.predictor_params.get("turn_radius", None) is not None:
@@ -401,6 +424,9 @@ class Predictor(ABC):
                 rate_of_turn = degrees(rate_of_turn) / 3600  # degrees per second
 
             turn_direction = aircraft.turn_direction()
+
+            if hold is not None and hold_turn:
+                turn_direction = hold.parameters.turn_direction
 
             delta_phi = -1.0 * rate_of_turn * time_evolve if turn_direction == "left" else rate_of_turn * time_evolve
 
@@ -439,6 +465,59 @@ class Predictor(ABC):
 
         aircraft.lat = new_pos.lat
         aircraft.lon = new_pos.lon
+
+        if hold is not None and hold.phase == "outbound":
+            hold.outbound_elapsed_s += time_evolve
+
+    def update_hold_guidance(
+        self,
+        aircraft: Aircraft,
+        hold: HoldState,
+        ground_track_angle: float,
+        horizontal_speed_kts: float,
+        wind_vector: WindVector | None,
+    ) -> None:
+        """Steer the aircraft for the current phase of its racetrack hold."""
+
+        def heading_for(track: float) -> float:
+            return heading_from_ground_track(track, horizontal_speed_kts, wind_vector)
+
+        # the turn model clears heading_changing_to once a turn is complete
+        match hold.phase:
+            case "direct_to_fix" | "inbound":
+                if aircraft.pos2d().distance(hold.location) > self.fix_proximity_threshold:
+                    aircraft.heading_changing_to = heading_for(aircraft.pos2d().bearing_to(hold.location))
+                    return
+                if hold.inbound_track_deg is None:
+                    hold.inbound_track_deg = ground_track_angle
+                hold.phase = "turn_outbound"
+                aircraft.heading_changing_to = heading_for(hold.outbound_track_deg)
+
+            case "turn_outbound":
+                if aircraft.heading_changing_to is None:
+                    hold.phase = "outbound"
+                    hold.outbound_elapsed_s = 0.0
+                    aircraft.heading = heading_for(hold.outbound_track_deg)
+                else:
+                    aircraft.heading_changing_to = heading_for(hold.outbound_track_deg)
+
+            case "outbound":
+                assert hold.inbound_track_deg is not None
+                if hold.outbound_elapsed_s >= hold.parameters.outbound_time_s:
+                    hold.phase = "turn_inbound"
+                    aircraft.heading_changing_to = heading_for(hold.inbound_track_deg)
+                else:
+                    aircraft.heading = heading_for(hold.outbound_track_deg)
+                    aircraft.heading_changing_to = None
+
+            case "turn_inbound":
+                assert hold.inbound_track_deg is not None
+                inbound_heading = heading_for(hold.inbound_track_deg)
+                if aircraft.heading_changing_to is None:
+                    hold.phase = "inbound"
+                    aircraft.heading = inbound_heading
+                else:
+                    aircraft.heading_changing_to = inbound_heading
 
     def update_position_without_turn_model(self, aircraft: Aircraft, time_evolve: float, wind_field: WindField | None):
         """
