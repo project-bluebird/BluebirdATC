@@ -133,14 +133,14 @@ def test_descend_altitude_clearance(env: Environment):
 
 def test_climb_altitude_clearance(env: Environment):
     env.aircraft["AIR0"].fl = 30.0
-    action = Action("AIR0", "change_altitude_to", 6500)
+    action = Action("AIR0", "change_altitude_to", 4500)
 
     assert_action_voice_and_text(
             action,
-            "AIR0 climb altitude 6500 feet",
-            "climb altitude 6500 feet AIR0",
-            "alpha india romeo zero climb altitude six thousand five hundred feet",
-            "climb altitude six thousand five hundred feet alpha india romeo zero",
+            "AIR0 climb altitude 4500 feet",
+            "climb altitude 4500 feet AIR0",
+            "alpha india romeo zero climb altitude four thousand five hundred feet",
+            "climb altitude four thousand five hundred feet alpha india romeo zero",
             env,
             )
 

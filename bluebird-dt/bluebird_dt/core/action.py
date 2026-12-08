@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from typing_extensions import override
 
 from bluebird_dt.mixin import Comparison
+from bluebird_dt.utility.constants import LONDON_TRANSITION_ALT_FT
 from bluebird_dt.utility.models import BandboxSectorName, IndividualSectorName
 from bluebird_dt.utility.supported_actions import SUPPORTED_ACTIONS
 
@@ -275,6 +276,11 @@ class Action(Comparison, typing.Generic[TSector]):
             self._value = value
         elif self.kind == "change_altitude_to":
             self._value = int(float(value))
+            if self._value > LONDON_TRANSITION_ALT_FT:
+                raise ValueError(
+                    f"Selected altitude {self._value} is above "
+                    f"the London transition altitude ({LONDON_TRANSITION_ALT_FT}ft)"
+                )
 
     @staticmethod
     def from_str(s: str) -> Action:
