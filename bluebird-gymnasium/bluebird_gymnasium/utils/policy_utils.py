@@ -176,7 +176,7 @@ def default_outcomm_policy_simple(
         # condition 1
         cond_1_1 = ac_tracked_data.track_dist_to_exit_cr < exit_distance_threshold
         cond_1_2 = aircraft.selected_fl == exit_fl
-        cond_1_3 = abs(aircraft.heading - pf_nf_bearing) < angle_threshold
+        cond_1_3 = angle_diff(aircraft.heading, pf_nf_bearing) < angle_threshold
 
         # condition 2
         FINAL_THRESHOLD = 3.0
@@ -417,7 +417,7 @@ def default_outcomm_policy_lenient(
         # condition 1
         cond_1_1 = ac_tracked_data.track_dist_to_exit_cr < exit_distance_threshold
         cond_1_2 = aircraft.selected_fl == exit_fl
-        cond_1_3 = abs(aircraft.heading - pf_nf_bearing) < angle_threshold
+        cond_1_3 = angle_diff(aircraft.heading, pf_nf_bearing) < angle_threshold
         # cond_1_4 implicitly assumed as the only valid position status at
         # this point is: IN_SECTOR
 
@@ -725,7 +725,7 @@ def default_outcomm_policy(
         # condition 1
         cond_1_1 = ac_tracked_data.track_dist_to_exit_cr < exit_distance_threshold
         cond_1_2 = aircraft.selected_fl == exit_fl
-        cond_1_3 = abs(aircraft.heading - pf_nf_bearing) < angle_threshold
+        cond_1_3 = angle_diff(aircraft.heading, pf_nf_bearing) < angle_threshold
 
         # condition 2
         # final threshold to outcomm aircraft if exit flight level haven't

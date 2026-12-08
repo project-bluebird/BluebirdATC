@@ -14,6 +14,7 @@ from bluebird_gymnasium.actions import (
     NUM_NOOP_ACTIONS,
     registry_actions,
 )
+from bluebird_gymnasium.utils.geo_utils import angle_diff, left_right_check
 from bluebird_gymnasium.utils.simulator_utils import get_aircraft_selected_cas
 
 if typing.TYPE_CHECKING:
@@ -618,7 +619,10 @@ class ActionParser:
                 if curr_selected_heading != action_st.value:
                     raise ValueError("Inconsistent data: selected heading")
 
-                heading_diff = curr_selected_heading - tracked_data_p.selected_heading
+                prev_selected_heading = tracked_data_p.selected_heading
+                heading_diff = angle_diff(prev_selected_heading, curr_selected_heading) * left_right_check(
+                    prev_selected_heading, curr_selected_heading
+                )
                 heading_diff = int(round(heading_diff, 0))
 
             ####### first, check if action is a relative turn action
@@ -688,7 +692,7 @@ class ActionParser:
 
                 found_idx = None
                 for idx, angle in enumerate(angles):
-                    diff = abs(curr_selected_heading - angle)
+                    diff = angle_diff(curr_selected_heading, angle)
                     if diff == 0 or diff <= RP_THRESH:
                         found_idx = idx
                         break

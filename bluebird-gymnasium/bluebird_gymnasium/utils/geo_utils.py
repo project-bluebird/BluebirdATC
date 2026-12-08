@@ -1372,10 +1372,10 @@ def line_colinear(line_1: Line | NamedLine, line_2: Line | NamedLine, epsilon: f
     # step 1: check that the two lines have the same (or similar) angles.
     line_1_angle = line_1[0].bearing_to(line_1[1])
     line_2_angle = line_2[0].bearing_to(line_2[1])
-    angular_diff = abs(line_1_angle - line_2_angle)
+    angular_diff = angle_diff(line_1_angle, line_2_angle)
 
     line_2_angle_reverse = (line_2_angle + 180) % 360
-    angular_diff_reverse = abs(line_1_angle - line_2_angle_reverse)
+    angular_diff_reverse = angle_diff(line_1_angle, line_2_angle_reverse)
 
     if angular_diff <= epsilon or angular_diff_reverse <= epsilon:
         # step 2: check for longitudinal separation or overlap
@@ -1383,7 +1383,9 @@ def line_colinear(line_1: Line | NamedLine, line_2: Line | NamedLine, epsilon: f
 
         forward_reference = line_1_angle
         reverse_reference = (forward_reference + 180) % 360
-        colinear_status = abs(bearing - forward_reference) <= epsilon or abs(bearing - reverse_reference) <= epsilon
+        colinear_status = (
+            angle_diff(bearing, forward_reference) <= epsilon or angle_diff(bearing, reverse_reference) <= epsilon
+        )
 
     else:
         colinear_status = False
@@ -1422,20 +1424,20 @@ def line_overlap(line_1: Line | NamedLine, line_2: Line | NamedLine, epsilon: fl
     rev_ref = (fwd_ref + 180) % 360  # reverse reference
 
     # forward reference check: line 1 start, end to line 2 start
-    f_l1_start_l2_start = abs(angle_l1_start_l2_start - fwd_ref) <= epsilon
-    f_l1_end_l2_start = abs(angle_l1_end_l2_start - fwd_ref) <= epsilon
+    f_l1_start_l2_start = angle_diff(angle_l1_start_l2_start, fwd_ref) <= epsilon
+    f_l1_end_l2_start = angle_diff(angle_l1_end_l2_start, fwd_ref) <= epsilon
 
     # forward reference check: line 1 start, end to line 2 end
-    f_l1_start_l2_end = abs(angle_l1_start_l2_end - fwd_ref) <= epsilon
-    f_l1_end_l2_end = abs(angle_l1_end_l2_end - fwd_ref) <= epsilon
+    f_l1_start_l2_end = angle_diff(angle_l1_start_l2_end, fwd_ref) <= epsilon
+    f_l1_end_l2_end = angle_diff(angle_l1_end_l2_end, fwd_ref) <= epsilon
 
     # reverse reference check: line 1 start, end to line 2 start
-    r_l1_start_l2_start = abs(angle_l1_start_l2_start - rev_ref) <= epsilon
-    r_l1_end_l2_start = abs(angle_l1_end_l2_start - rev_ref) <= epsilon
+    r_l1_start_l2_start = angle_diff(angle_l1_start_l2_start, rev_ref) <= epsilon
+    r_l1_end_l2_start = angle_diff(angle_l1_end_l2_start, rev_ref) <= epsilon
 
     # reverse reference check: line 1 start, end to line 2 end
-    r_l1_start_l2_end = abs(angle_l1_start_l2_end - rev_ref) <= epsilon
-    r_l1_end_l2_end = abs(angle_l1_end_l2_end - rev_ref) <= epsilon
+    r_l1_start_l2_end = angle_diff(angle_l1_start_l2_end, rev_ref) <= epsilon
+    r_l1_end_l2_end = angle_diff(angle_l1_end_l2_end, rev_ref) <= epsilon
 
     no_overlap = (f_l1_start_l2_start and f_l1_end_l2_start and f_l1_start_l2_end and f_l1_end_l2_end) or (
         r_l1_start_l2_start and r_l1_end_l2_start and r_l1_start_l2_end and r_l1_end_l2_end
