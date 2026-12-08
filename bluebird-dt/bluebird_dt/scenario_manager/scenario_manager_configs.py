@@ -20,10 +20,13 @@ class FallbackScenarioManagerConfig(BaseModel):
 
 
 _KNOWN_TAGS = {"regular", "custom", "infinite", "springfield", "two_aircraft"}
+# Custom was called Tactical before #71, and logs written before then record "tactical"
+_TAG_ALIASES = {"tactical": "custom"}
 
 
 def _scenario_manager_tag(v: dict[str, object] | BaseModel) -> str:
     tag = v.get("scenario_manager") if isinstance(v, dict) else getattr(v, "scenario_manager", None)
+    tag = _TAG_ALIASES.get(tag, tag)
     return tag if tag in _KNOWN_TAGS else "unknown"
 
 

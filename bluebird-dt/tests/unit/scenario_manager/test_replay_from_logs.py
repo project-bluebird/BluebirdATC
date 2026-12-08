@@ -2,10 +2,13 @@ import io
 import json
 import os
 import tarfile
+from pathlib import Path
 import numpy as np
 import pytest
 
 from bluebird_dt.core.wind import WindField
+from bluebird_dt.scenario_manager.custom import CustomScenarioManagerConfig
+from bluebird_dt.scenario_manager.infinite import InfiniteScenarioManagerConfig
 from bluebird_dt.scenario_manager.replayer_from_logs import ReplayerFromLogs
 from bluebird_dt.simulator import Simulator
 
@@ -123,3 +126,58 @@ def test_replay_log_without_save_config(tmp_path, monkeypatch):
         assert aircraft_orig.lat == aircraft_replay.lat
         assert aircraft_orig.lon == aircraft_replay.lon
         assert aircraft_orig.fl == aircraft_replay.fl
+
+
+REPLAY_LOGS_DIR = Path(__file__).parents[2] / "test_data" / "replay_logs"
+
+
+def _replay_and_check_against_radar(scenario_manager: ReplayerFromLogs) -> None:
+    """Replay a log up to its last radar time, and check the aircraft are where the radar log says."""
+    radar = scenario_manager.replay_data["radar"]
+    last_datetime = radar.datetime.max()
+    sim = scenario_manager.to_simulator(scenario_name="test", category="Replay")
+    while sim.manager.environment.time < last_datetime.timestamp():
+        sim.evolve(6)
+
+    last_radar = radar[radar.datetime == last_datetime]
+    assert len(last_radar) > 0
+    for row in last_radar.itertuples():
+        aircraft = sim.manager.environment.aircraft[row.callsign]
+        assert aircraft.simulated is False
+        assert aircraft.lat == pytest.approx(row.lat)
+        assert aircraft.lon == pytest.approx(row.lon)
+        assert aircraft.fl == pytest.approx(row.fl)
+
+
+def test_replay_old_log_with_tactical_scenario_manager(tmp_path, monkeypatch):
+    # the replay simulator writes its own log, so keep that out of the test data
+    monkeypatch.setenv("BLUEBIRD_LOG_DIR", str(tmp_path))
+    scenario_manager = ReplayerFromLogs.from_replay_dir_path("tactical_i-sector_log", replay_dir_path=str(REPLAY_LOGS_DIR))
+
+    # the Tactical scenario manager has since been renamed to Custom
+    original_scenario_manager = scenario_manager.config().original_scenario_manager
+    assert isinstance(original_scenario_manager, CustomScenarioManagerConfig)
+
+    _replay_and_check_against_radar(scenario_manager)
+
+
+def test_replay_old_log_with_old_ac_internals_format(tmp_path, monkeypatch):
+    monkeypatch.setenv("BLUEBIRD_LOG_DIR", str(tmp_path))
+    scenario_manager = ReplayerFromLogs.from_replay_dir_path(
+        "infinite_i-sector_old-ac_internal_log", replay_dir_path=str(REPLAY_LOGS_DIR)
+    )
+    assert isinstance(scenario_manager.config().original_scenario_manager, InfiniteScenarioManagerConfig)
+
+    # older logs saved these columns as Python reprs rather than JSON, e.g. "{'cas_des': None, ...}"
+    raw_ac_internals = scenario_manager.replay_data["ac_internals"]
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(raw_ac_internals.percentile_rank_dict.iloc[0])
+
+    scenario_manager.clean_dataframes()
+    ac_internals = scenario_manager.replay_data["ac_internals"]
+    assert all(isinstance(v, dict) for v in ac_internals.percentile_rank_dict)
+    assert all(isinstance(v, list) for v in ac_internals.pilot_action_queue)
+    assert all(isinstance(v, dict) for v in ac_internals.operation_params)
+    assert all(isinstance(v, dict) for v in ac_internals.predictor_params)
+
+    _replay_and_check_against_radar(scenario_manager)
