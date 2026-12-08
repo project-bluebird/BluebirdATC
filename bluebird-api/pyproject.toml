@@ -26,7 +26,7 @@ dev = [
   "ruff>=0.17.6,<0.18",
   "pytest>=9.0.3,<10",
   "pytest-xdist>=3.8.0,<4.0.0",
-  "pytest-asyncio>=1.4.0,<1.5.0",
+  "pytest-asyncio>=1.5.0,<1.6.0",
   "httpx>=0.28.1",
 ]
 
