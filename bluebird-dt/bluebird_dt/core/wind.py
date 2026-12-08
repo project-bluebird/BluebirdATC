@@ -473,7 +473,7 @@ class WindField(BaseModel):
             A wind object, or ``None`` if ``data`` is empty / ``None``.
         """
         if not data:
-            logger.warning(
+            logger.info(
                 "Trying to instantiate wind field from empty data. Returning None "
                 "(this will be the case for a replay with no wind field data).",
                 stacklevel=2,

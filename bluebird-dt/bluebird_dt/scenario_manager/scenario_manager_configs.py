@@ -32,7 +32,8 @@ ScenarioManagerConfigs = Annotated[
     | Annotated[CustomScenarioManagerConfig, Tag("custom")]
     | Annotated[InfiniteScenarioManagerConfig, Tag("infinite")]
     | Annotated[SpringfieldScenarioManagerConfig, Tag("springfield")]
-    | Annotated[TwoAircraftScenarioManagerConfig, Tag("two_aircraft")],
+    | Annotated[TwoAircraftScenarioManagerConfig, Tag("two_aircraft")]
+    | Annotated[FallbackScenarioManagerConfig, Tag("unknown")],
     Discriminator(_scenario_manager_tag),
 ]
 

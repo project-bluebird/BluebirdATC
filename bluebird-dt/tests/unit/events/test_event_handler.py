@@ -742,7 +742,7 @@ def test_forward(flight_plan):
 
         # Ensure no event path is bypassed for simulated aircraft.
         event_handler.ignore.radar_if_simmed = False
-        event_handler.ignore.flight_if_simmed = False
+        event_handler.ignore.flight_plan_if_simmed = False
         event_handler.ignore.clearance_if_simmed = False
         event_handler.ignore.airspace_config_updates = False
         event_handler.ignore.coordination_if_simmed = False

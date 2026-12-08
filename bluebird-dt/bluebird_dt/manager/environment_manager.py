@@ -34,7 +34,7 @@ from bluebird_dt.utility.clearance import add_phraseology
 
 if typing.TYPE_CHECKING:
     from bluebird_dt.predictor import Predictor
-    from bluebird_dt.simulator.simconfig import SimConfig
+    from bluebird_dt.utility.config_models import SimConfig
 
 from bluebird_dt.utility import constants
 

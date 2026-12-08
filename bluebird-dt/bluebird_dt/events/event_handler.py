@@ -597,11 +597,11 @@ class EventHandler(typing.Generic[TAircraft]):
         new_flights = new_flights.set_index("datetime")
         new_flights.index.name = "datetime"
 
-        dtypes = {key: val for key, val in EventDtypes.flight_dtypes.items() if key != "datetime"}
-        self.flight_df = pd_concat_two_dfs(self.flight_df, new_flights.astype(dtypes))
+        dtypes = {key: val for key, val in EventDtypes.flight_plan_dtypes.items() if key != "datetime"}
+        self.flight_plan_df = pd_concat_two_dfs(self.flight_plan_df, new_flights.astype(dtypes))
 
         # ensure date ordering is preserved
-        self.flight_df = self.flight_df.sort_index()
+        self.flight_plan_df = self.flight_plan_df.sort_index()
 
     def add_flight_plan_event(
         self,

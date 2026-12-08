@@ -1,4 +1,7 @@
+import io
+import json
 import os
+import tarfile
 import numpy as np
 import pytest
 
@@ -29,7 +32,7 @@ def test_replay_scenario(tmp_path, monkeypatch, category, scenario_name):
     log_name = s.manager.event_logger.log_name
 
     s_replay = Simulator.from_category("Replay", log_name)
-    assert isinstance(s, Simulator)
+    assert isinstance(s_replay, Simulator)
     # anecdotally, may need to do different number of evolve()
     # in order to match up.
     while s_replay.manager.environment.time < orig_time:
@@ -80,3 +83,43 @@ def test_replay_wind(tmp_path, monkeypatch):
     s_replay = Simulator.from_category("Replay", log_name)
     assert s_replay.manager.environment.wind_field == wf
     assert s_replay.manager.environment.forecast_wind_field == fwf
+
+def _remove_save_config_from_log(log_path: str) -> None:
+    """Rewrite a log archive with save_config removed from config.json, as in logs written before it was added."""
+    with tarfile.open(log_path, "r:gz") as tar:
+        members = [(m, tar.extractfile(m).read()) for m in tar.getmembers() if m.isfile()]
+    with tarfile.open(log_path, "w:gz") as tar:
+        for member, data in members:
+            if member.name == "config.json":
+                config = json.loads(data)
+                del config["save_config"]
+                data = json.dumps(config).encode()
+                member.size = len(data)
+            tar.addfile(member, io.BytesIO(data))
+
+
+def test_replay_log_without_save_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("BLUEBIRD_LOG_DIR", str(tmp_path))
+    s = Simulator.from_category("Two Aircraft", "I-Sector")
+    for _ in range(10):
+        s.evolve(6)
+    s.save()
+    orig_time = s.manager.environment.time
+
+    log_name = s.manager.event_logger.log_name
+    _remove_save_config_from_log(os.path.join(ReplayerFromLogs._get_default_log_dir(), log_name + ".tar.gz"))
+
+    s_replay = Simulator.from_category("Replay", log_name)
+    # the original scenario manager should still be recognised from the scenario section of the config
+    original_scenario_manager = s_replay.scenario_manager.config().original_scenario_manager
+    assert original_scenario_manager is not None
+    assert original_scenario_manager.scenario_manager == "two_aircraft"
+    assert s_replay.projection_centre == s.projection_centre
+
+    while s_replay.manager.environment.time < orig_time:
+        s_replay.evolve(6)
+    for callsign, aircraft_orig in s.manager.environment.aircraft.items():
+        aircraft_replay = s_replay.manager.environment.aircraft[callsign]
+        assert aircraft_orig.lat == aircraft_replay.lat
+        assert aircraft_orig.lon == aircraft_replay.lon
+        assert aircraft_orig.fl == aircraft_replay.fl

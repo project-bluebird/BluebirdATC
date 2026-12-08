@@ -8,15 +8,14 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Generic, Self, TypeVar
 
-import numpy as np
 import pandas as pd
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from typing_extensions import override
 
 from bluebird_dt.core import Aircraft, Airspace, Fixes, Pos2D, Sector, WindField
 from bluebird_dt.events.event_handler import EventHandler, EventHandlerArgs
 from bluebird_dt.logger import logger
-from bluebird_dt.manager.environment_manager import EnvironmentManager
+from bluebird_dt.manager.environment_manager import EnvironmentConfig, EnvironmentManager
 from bluebird_dt.predictor import Predictor, SimplePredictor
 from bluebird_dt.scenario_manager.scenario_manager import (
     ScenarioManager,
@@ -29,6 +28,7 @@ from bluebird_dt.scenario_manager.scenario_manager import (
 )
 from bluebird_dt.scenario_manager.scenario_manager_configs import BluebirdSimConfig, ReplayScenarioConfig, SimConfig
 from bluebird_dt.simulator import Simulator
+from bluebird_dt.utility.config_models import SimulatorConfig
 from bluebird_dt.utility.logging_utils import read_logs_from_tar
 from bluebird_dt.utility.paths import get_log_dir
 
@@ -69,7 +69,6 @@ class ReplayerFromLogs(
     _config: ReplayScenarioConfig
     typeof_environment_manager: type[EnvironmentManager[TAircraft, TWindField, TForecastWindField]] = EnvironmentManager
     typeof_aircraft: type[TAircraft] = Aircraft
-    typeof_eventhandler: type[TEventHandler] = EventHandler
     typeof_eventhandler_args: type[TEventHandlerArgs] = EventHandlerArgs
     typeof_simulator: type[TSimulator] = Simulator
     typeof_simconfig: type[TSimConfig] = BluebirdSimConfig
@@ -90,28 +89,35 @@ class ReplayerFromLogs(
         """
         self.replay = replay_buffer
 
-        file = replay_buffer.extractfile("config.json")
-        try:
-            original_sim_config: TSimConfig | None = (
-                self.typeof_simconfig.model_validate_json(file.read()) if file else None
-            )
-            if original_sim_config is None:
-                self._config = ReplayScenarioConfig(original_scenario_manager=None)
-            else:
-                match original_sim_config.scenario:
-                    case ReplayScenarioConfig():
-                        self._config = original_sim_config.scenario
-                    case _:
-                        self._config = ReplayScenarioConfig(original_scenario_manager=original_sim_config.scenario)
-
-        except ValidationError:
-            logger.warning("Failed to recognise the original scenario manager.")
-            self._config = ReplayScenarioConfig(original_scenario_manager=None)
-
         # load all parquet and json files into a data dict
         # keyed by the filename base (e.g. "radar").
         self.replay_data = read_logs_from_tar(self.replay)
         self.replay_data_cleaned = False
+
+        raw_config = self.replay_data.get("config")
+        if not raw_config:
+            raise FileNotFoundError("Failed to find config file, this log might be corrupt or not a BluebirdATC log.")
+
+        # Validate only the sections of the config that the replay needs, so that logs written with an older
+        # (or newer) version of the other sections, e.g. without save_config, can still be replayed.
+        self.simulator_config = SimulatorConfig.model_validate(raw_config.get("simulator"))
+        self.environment_config = EnvironmentConfig.model_validate(raw_config.get("environment_manager"))
+        self.projection_centre = (
+            tuple(self.simulator_config.projection_centre) if self.simulator_config.projection_centre else None
+        )
+
+        # The original scenario manager is informational only, so fall back to None if it isn't recognised.
+        scenario_type = self.typeof_simconfig.model_fields["scenario"].annotation
+        try:
+            original_scenario = TypeAdapter(scenario_type).validate_python(raw_config.get("scenario"))
+        except ValidationError:
+            logger.warning("Failed to recognise the original scenario manager.")
+            original_scenario = None
+        match original_scenario:
+            case ReplayScenarioConfig():
+                self._config = original_scenario
+            case _:
+                self._config = ReplayScenarioConfig(original_scenario_manager=original_scenario)
 
     @classmethod
     def from_replay_dir_path(cls, replay_dir_name: str, replay_dir_path: str | None = None) -> Self:
@@ -171,9 +177,6 @@ class ReplayerFromLogs(
         if self.replay_data_cleaned:
             return
         if "clearances" in self.replay_data:
-            self.replay_data["clearances"]["value"] = self.replay_data["clearances"].value.map(
-                lambda v: ast.literal_eval(v) if "[" in v else v
-            )
             self.replay_data["clearances"]["sector"] = self.replay_data["clearances"].sector.map(lambda v: list(v))
             # Backwards compatibility with old log files
             if "clearance" in self.replay_data["clearances"].columns:
@@ -189,15 +192,10 @@ class ReplayerFromLogs(
             ].sectors_configuration.map(ast.literal_eval)
         if "ac_internals" in self.replay_data:
             # These columns are saved with json.dumps; older logs saved them as Python reprs, so fall back to those
-            for column in ("pilot_action_queue", "percentile_rank_dict", "operation_params"):
+            for column in ("pilot_action_queue", "percentile_rank_dict", "operation_params", "predictor_params"):
                 self.replay_data["ac_internals"][column] = self.replay_data["ac_internals"][column].map(
                     lambda x: _load_logged_value(x, ast.literal_eval)
                 )
-            # Older logs can hold reprs such as np.float64(4.45) in predictor_params, which literal_eval can't parse
-            self.replay_data["ac_internals"]["predictor_params"] = self.replay_data["ac_internals"][
-                "predictor_params"
-            ].map(lambda x: _load_logged_value(x, lambda v: eval(v, {"np": np, "__builtins__": {}})))
-
             # Set all aircraft internals such that aircraft.simulated = False as this is a replay by default
             self.replay_data["ac_internals"]["simulated"] = False
         self.replay_data_cleaned = True
@@ -255,15 +253,8 @@ Loading Replay Scenario:- Sectors: {os.path.basename(self.replay.name) if self.r
             sector = Sector.from_json(json.dumps(sector_json))
             all_sectors[sector_name] = sector
 
-        if "config" in self.replay_data and len(self.replay_data["config"]) > 0:
-            config = self.typeof_simconfig.model_validate(self.replay_data["config"])
-            penumbra_lat = config.environment_manager.penumbra_latitude
-            penumbra_fl = config.environment_manager.penumbra_flight_level
-            self.projection_centre = (
-                tuple(config.simulator.projection_centre) if config.simulator.projection_centre else None
-            )
-        else:
-            raise FileNotFoundError("Failed to find config file, this log might be corrupt or not a BluebirdDT log.")
+        penumbra_lat = self.environment_config.penumbra_latitude
+        penumbra_fl = self.environment_config.penumbra_flight_level
 
         # load wind field and forecast -- will be None if not present
         wind_field = WindField.from_dict(self.replay_data["wind"])
@@ -315,19 +306,16 @@ Loading Replay Scenario:- Sectors: {os.path.basename(self.replay.name) if self.r
         em.event_logger.log_clearances(em.environment.time, em._actions_to_issue)
         return em
 
-    def get_projection_centre(self) -> tuple[float, float]:
+    def get_projection_centre(self) -> tuple[float, float] | None:
         """
         Get the projection centre from the config log file.
 
         Returns
         -------
-        Tuple
-            (projection longitude, projection latitude)
+        Tuple or None
+            (projection longitude, projection latitude), or None if the log has no projection centre
         """
-        # load environment manager configuration
-        config = self.replay_data["config"]
-        # return the projection centre as a tuple. Json presents it as a list.
-        return tuple(config["simulator"]["projection_centre"])
+        return self.projection_centre
 
     @override
     def update(
