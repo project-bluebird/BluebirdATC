@@ -35,7 +35,6 @@ mod_name = f"{base_pkg}.simple.speed"
 registry_actions.register("simple_speed_increase", f"{mod_name}:speed_increase")
 registry_actions.register("simple_speed_decrease", f"{mod_name}:speed_decrease")
 registry_actions.register("simple_speed_maintain_current", f"{mod_name}:speed_maintain_current")
-registry_actions.register("simple_speed_choose_own", f"{mod_name}:speed_choose_own")
 
 # simple: route direct
 mod_name = f"{base_pkg}.simple.route_direct"

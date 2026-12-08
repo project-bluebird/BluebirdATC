@@ -111,28 +111,3 @@ def speed_maintain_current(
     selected_cas = round(get_aircraft_selected_cas(aircraft))
 
     return Action(callsign, "change_cas_to", selected_cas, agent=agent)
-
-
-def speed_choose_own(
-    callsign: str,
-    gym_env: BaseEnv,  # noqa: ARG001
-    value: Number | None = None,  # noqa: ARG001
-    agent: str = "Agent",
-) -> Action:
-    """Generate a simulator action to instruct an aircraft to choose own speed.
-
-    Args:
-        callsign: defines the identifier of the aircraft.
-        gym_env: defines the gymnasium environment.
-        value: defines the value to pass to the simulator action.
-            This is argument is ignored. Defaults to None.
-        agent: defines the name of agent. Defaults to 'Agent'.
-
-    Return:
-        the generated simulator action.
-
-    Note, the value is not used for this clearance. it's just set for
-    consistency purpose with other simulator actions.
-    """
-
-    return Action(callsign, "change_cas_to", None, agent=agent)

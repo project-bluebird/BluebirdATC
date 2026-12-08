@@ -107,7 +107,6 @@ class ActionParser:
         "simple_speed_increase",
         "simple_speed_decrease",
         "simple_speed_maintain_current",
-        "simple_speed_choose_own",
         # route direct
         "simple_route_direct",
         # outcomm
@@ -256,7 +255,6 @@ class ActionParser:
         self.actions_fl_intermediate = []
         self.actions_fl_exit = []
         self.actions_speed_maintain = []
-        self.actions_speed_choose_own = []
         self.actions_outcomm = []
 
         self.set_action_category_buffers()
@@ -300,9 +298,6 @@ class ActionParser:
 
             elif action_name == "simple_speed_maintain_current":
                 self.actions_speed_maintain.append(action_int)
-
-            elif action_name == "simple_speed_choose_own":
-                self.actions_speed_choose_own.append(action_int)
 
             elif action_name == "simple_route_direct":
                 self.actions_route_direct.append(action_int)
@@ -537,17 +532,13 @@ class ActionParser:
         """Get the maintain current speed actions."""
         return self.actions_speed_maintain.copy()
 
-    def get_speed_choose_actions(self) -> list[int]:
-        """Get the choose speed actions."""
-        return self.actions_speed_choose_own.copy()
-
     def get_relative_speed_actions(self) -> list[int]:
         """Get all relative speed (increase and decrease) actions."""
         return self.get_speed_increase_actions() + self.get_speed_decrease_actions()
 
     def get_absolute_speed_actions(self) -> list[int]:
         """Get all absolute speed (increase and decrease) actions."""
-        return self.get_speed_maintain_current_actions() + self.get_speed_choose_actions()
+        return self.get_speed_maintain_current_actions()
 
     def get_speed_actions(self) -> list[int]:
         """Get all speed (absolute and relative) actions."""
@@ -794,11 +785,7 @@ class ActionParser:
 
             relative_cas_speed = float(action_st.value - selected_cas)
 
-            if action_st.value is None:
-                # fly own speed action
-                pass
-
-            elif relative_cas_speed > 0.0:
+            if relative_cas_speed > 0.0:
                 # increase speed action
                 _int_actions = self.get_speed_increase_actions()
                 _actions = {_int_action: self._action_formatter_map[_int_action] for _int_action in _int_actions}
