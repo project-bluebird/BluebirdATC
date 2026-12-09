@@ -9,8 +9,8 @@ from bluebird_dt.utility.clearance import (
     spell_phonetically,
     text_phraseology,
     voice_phraseology,
-    which_way,
 )
+from bluebird_dt.utility.number import shortest_heading_direction
 from tests.unit.core.conftest import make_random_aircraft
 
 
@@ -295,12 +295,12 @@ def test_beautify_callsign():
     assert beautify_callsign("ZZZ123") == "zulu zulu zulu wun too tree"
 
 
-def test_which_way_left_and_right():
+def test_shortest_heading_direction_left_and_right():
     """
-    Test which way calculation for two angles
+    Test the shorter turn direction between two headings
     """
-    assert which_way(10, 350) == "left"
-    assert which_way(350, 10) == "right"
+    assert shortest_heading_direction(10, 350) == "left"
+    assert shortest_heading_direction(350, 10) == "right"
 
 
 def test_text_phraseology(env: Environment):
