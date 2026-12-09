@@ -27,6 +27,7 @@ _TAG_ALIASES = {"tactical": "custom"}
 def _scenario_manager_tag(v: dict[str, object] | BaseModel) -> str:
     tag = v.get("scenario_manager") if isinstance(v, dict) else getattr(v, "scenario_manager", None)
     tag = _TAG_ALIASES.get(tag, tag)
+    tag = "custom" if tag == "tactical" else tag
     return tag if tag in _KNOWN_TAGS else "unknown"
 
 
