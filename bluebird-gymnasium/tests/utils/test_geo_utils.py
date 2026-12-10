@@ -35,6 +35,11 @@ def test_angle_diff(a: float, b: float, expected: float):
         (100, 110, TurnDirection.RIGHT),
         (110, 100, TurnDirection.LEFT),
         (90, 90, TurnDirection.NO_TURN),
+        (90, 270, TurnDirection.RIGHT),  # 180 degree tie: right, as the simulator
+        (270, 90, TurnDirection.RIGHT),
+        (0, 360, TurnDirection.NO_TURN),  # angles outside [0, 360) are normalised
+        (350, -5, TurnDirection.RIGHT),
+        (370, 0, TurnDirection.LEFT),
     ],
 )
 def test_left_right_check(reference: float, target: float, expected: TurnDirection):

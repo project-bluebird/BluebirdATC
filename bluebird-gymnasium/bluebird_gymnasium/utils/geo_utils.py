@@ -57,20 +57,25 @@ def left_right_check(reference: float, target: float) -> int:
          or vice versa.
 
     Args:
-        reference: bearing of position 1 (in degrees).
-        target: bearing of position 2 (in degrees).
+        reference: angle of position 1 (in degrees).
+        target: angle of position 2 (in degrees).
 
     Return:
         the direction of turn, encoded as an ternary:
          0: no turn
-         1: the reference would need to turn right to the target bearing.
-        -1: the reference would need to turn left to the target bearing.
+         1: the reference would need to turn right to the target angle.
+        -1: the reference would need to turn left to the target angle.
+
+    A 180 degree turn is taken as right.
     """
+    reference %= 360
+    target %= 360
+
     direction = None
     if reference == target:
         direction = TurnDirection.NO_TURN
-    elif (reference < target and target - reference < 180.0) or (  # 180 degrees
-        reference > target and reference - target > 180.0  # 180 degrees
+    elif (reference < target and target - reference <= 180.0) or (  # 180 degrees
+        reference > target and reference - target >= 180.0  # 180 degrees
     ):
         direction = TurnDirection.RIGHT
     else:
