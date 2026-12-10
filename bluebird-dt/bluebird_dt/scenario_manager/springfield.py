@@ -119,6 +119,8 @@ class SpringfieldScenarioManager(
             airspace_config_updates=True,
         )
         self.outcomm_handler = OutcommHandler(require_exit_fl=False)
+        # callsigns of aircraft that have been taken off their route on incomm (see `update`)
+        self._incommed_callsigns: set[str] = set()
 
     @classmethod
     def setup(
@@ -264,6 +266,9 @@ class SpringfieldScenarioManager(
                 dt=1, fix_proximity_threshold=0.5, fixes=SpringfieldAirspaceGenerator._fixes_init
             )
 
+        # a new environment starts with no aircraft incommed
+        self._incommed_callsigns.clear()
+
         # create event handler from the events list
         event_handler = self.create_event_handler()
 
@@ -292,7 +297,7 @@ class SpringfieldScenarioManager(
         Currently, this method does the following, on every time step:
         * Outcomms any aircraft that have left the sector via the correct edge of the boundary
          - optionally also require that they meet the exit FL
-        * Checks for all aircraft whether they have been incommed, and if so, set on_route to False
+        * Sets on_route to False for aircraft the first time they are incommed
         * Calls a method that checks for aircraft arriving at an airport (4-letter fix), in order
         to remove them from the environment.
 
@@ -312,12 +317,14 @@ class SpringfieldScenarioManager(
         if self.outcomm_handler is not None:
             self.outcomm_handler.update(env_manager)
 
-        # any aircraft that have been incommed (current_sector is not "background")
-        # should have on_route flag set to False.
-        # (Note that we want this to remain False even after they outcomm.)
-        for a in environment.aircraft.values():
-            if a.current_sector != "background":
-                a.on_route = False
+        # take aircraft off their route once, when they are first incommed (current_sector is not "background").
+        # Doing it only once leaves later route clearances (e.g. route_direct_to) from the controller in place.
+        # (Note that this is not undone when they outcomm.)
+        for callsign, a in environment.aircraft.items():
+            if a.current_sector != "background" and callsign not in self._incommed_callsigns:
+                a.on_route = False  # this is mapped to aircraft.selected_instructions.on_route
+                a.cleared_instructions.on_route = False
+                self._incommed_callsigns.add(callsign)
 
         # remove aircraft from the scenario if they "land",
         # i.e. the last fix on their route is an airport, and they get close to that fix.
