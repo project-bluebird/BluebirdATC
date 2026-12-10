@@ -625,6 +625,11 @@ class ActionParser:
                 if curr_selected_heading != action_st.value:
                     raise ValueError("Inconsistent data: selected heading")
 
+                if tracked_data_p is None or tracked_data_p.selected_heading is None:
+                    raise ValueError(
+                        f"Could not parse heading action {action_st}: "
+                        "no selected heading for the aircraft from the previous step."
+                    )
                 prev_selected_heading = tracked_data_p.selected_heading
                 heading_diff = angle_diff(prev_selected_heading, curr_selected_heading) * left_right_check(
                     prev_selected_heading, curr_selected_heading
@@ -710,7 +715,7 @@ class ActionParser:
 
                 ####### not a relative nor route parallel action. raise error.
                 else:
-                    prev_selected_heading = tracked_data_p.selected_heading
+                    prev_selected_heading = getattr(tracked_data_p, "selected_heading", None)
                     raise ValueError(
                         f"Could not parse heading action {action_st}.\n"
                         "It did not fit into any of the configured relative "

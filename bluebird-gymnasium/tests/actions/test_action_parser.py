@@ -47,6 +47,25 @@ def test_change_heading_to_across_north(
     assert action_parser.convert_simulator_action_to_gym_action(action_st, gym_env) == expected
 
 
+@pytest.mark.parametrize("missing", ["tracked_data", "selected_heading"])
+def test_change_heading_to_without_previous_data(monkeypatch: pytest.MonkeyPatch, gym_env: BaseEnv, missing: str):
+    """A heading action can't be parsed without the previous selected heading, and says so."""
+
+    action_parser = gym_env.get_action_parser()
+    callsign = _set_selected_headings(monkeypatch, gym_env, 90, 100)
+
+    if missing == "tracked_data":
+        tracked_data_p = None
+    else:
+        tracked_data_p = gym_env.get_tracked_aircraft_data_previous(callsign)
+        tracked_data_p.selected_heading = None
+    monkeypatch.setattr(gym_env, "get_tracked_aircraft_data_previous", lambda _callsign: tracked_data_p)
+
+    action_st = Action(callsign=callsign, kind="change_heading_to", value=100)
+    with pytest.raises(ValueError, match="previous step"):
+        action_parser.convert_simulator_action_to_gym_action(action_st, gym_env)
+
+
 @pytest.fixture
 def gym_env_right_180() -> SectorXEnv:
     """Environment with a right 180 degree turn configured, but no left 180."""
