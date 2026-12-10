@@ -120,3 +120,34 @@ def test_speed_choose_own_round_trip():
     # reinstating the speed limit has no gym action
     action_st = Action(callsign=callsign, kind="using_speed_limit", value=True)
     assert action_parser.convert_simulator_action_to_gym_action(action_st, gym_env) is None
+
+
+@pytest.mark.parametrize(
+    "action_name", ["simple_speed_increase", "simple_speed_decrease", "simple_speed_maintain_current"]
+)
+def test_speed_round_trip_fractional_cas(monkeypatch: pytest.MonkeyPatch, action_name: str):
+    """Speed actions convert back to the same action when the selected CAS is not a whole number."""
+
+    config = SectorXEnv.get_default_env_config()
+    config.scenario_config["args"]["num_aircraft"] = 1
+    config.action_config = {
+        "simple_speed_increase": [10],
+        "simple_speed_decrease": [10],
+        "simple_speed_maintain_current": True,
+    }
+    gym_env = SectorXEnv(config=config)
+    gym_env.reset()
+    while not gym_env.get_tracked_aircraft_data():
+        gym_env.step(0)
+    action_parser = gym_env.get_action_parser()
+    callsign = next(iter(gym_env.get_tracked_aircraft_data().keys()))
+
+    for module in ("bluebird_gymnasium.actions.simple.speed", "bluebird_gymnasium.actions.action_parser"):
+        monkeypatch.setattr(f"{module}.get_aircraft_selected_cas", lambda _aircraft: 250.4)
+
+    action_int = next(a for a, name in action_parser.action_formatter_map.items() if name.startswith(action_name))
+    action_st = action_parser.convert_gym_action_to_simulator_action(callsign, action_int, gym_env)
+    assert action_parser.convert_simulator_action_to_gym_action(action_st, gym_env) == (
+        action_int,
+        action_parser.action_formatter_map[action_int],
+    )

@@ -795,32 +795,34 @@ class ActionParser:
             _action = _actions[0]
 
         elif action_st.kind == "change_cas_to":
-            # get selected cas
-            selected_cas = get_aircraft_selected_cas(aircraft)
+            # get selected cas, rounded as in the speed actions
+            selected_cas = round(get_aircraft_selected_cas(aircraft))
 
             relative_cas_speed = float(action_st.value - selected_cas)
 
-            if relative_cas_speed > 0.0:
-                # increase speed action
-                _int_actions = self.get_speed_increase_actions()
-                _actions = {_int_action: self._action_formatter_map[_int_action] for _int_action in _int_actions}
-                _actions = list(_actions.items())
-                relative_cas_speeds = [float(x[1].split("__")[1]) for x in _actions]
-
-            elif relative_cas_speed == 0.0:
+            if relative_cas_speed == 0.0:
                 # maintain current speed action
-                raise NotImplementedError
+                _int_actions = self.get_speed_maintain_current_actions()
+                _action = (_int_actions[0], self._action_formatter_map[_int_actions[0]]) if _int_actions else None
 
             else:
-                # decrease current speed action
-                _int_actions = self.get_speed_decrease_actions()
-                _actions = {_int_action: self._action_formatter_map[_int_action] for _int_action in _int_actions}
-                _actions = list(_actions.items())
-                relative_cas_speeds = [-float(x[1].split("__")[1]) for x in _actions]  # make value negative.
+                if relative_cas_speed > 0.0:
+                    # increase speed action
+                    _int_actions = self.get_speed_increase_actions()
+                    _actions = {_int_action: self._action_formatter_map[_int_action] for _int_action in _int_actions}
+                    _actions = list(_actions.items())
+                    relative_cas_speeds = [float(x[1].split("__")[1]) for x in _actions]
 
-            assert relative_cas_speed in relative_cas_speeds
-            _idx = relative_cas_speeds.index(relative_cas_speed)
-            _action = _actions[_idx]
+                else:
+                    # decrease current speed action
+                    _int_actions = self.get_speed_decrease_actions()
+                    _actions = {_int_action: self._action_formatter_map[_int_action] for _int_action in _int_actions}
+                    _actions = list(_actions.items())
+                    relative_cas_speeds = [-float(x[1].split("__")[1]) for x in _actions]  # make value negative.
+
+                assert relative_cas_speed in relative_cas_speeds
+                _idx = relative_cas_speeds.index(relative_cas_speed)
+                _action = _actions[_idx]
 
         elif action_st.kind == "using_speed_limit" and action_st.value is False:
             # choose own speed action (no ATC speed restriction)
