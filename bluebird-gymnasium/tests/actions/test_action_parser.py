@@ -5,8 +5,9 @@ import typing
 import pytest
 from bluebird_dt.core import Action
 
+from bluebird_gymnasium.actions.action_parser import ActionParser
 from bluebird_gymnasium.envs import SectorXEnv
-from bluebird_gymnasium.utils.types import PositionStatus
+from bluebird_gymnasium.utils.types import ForwardFixesInfo, PositionStatus
 
 if typing.TYPE_CHECKING:
     from bluebird_gymnasium.envs.base import BaseEnv
@@ -83,3 +84,13 @@ def test_change_heading_to_180_turn_is_right(
         right_180,
         action_parser.action_formatter_map[right_180],
     )
+
+
+@pytest.mark.parametrize("value", [True, False, [10]])
+def test_unknown_action_rejected(value: bool | list[int]):
+    """An unknown action name in the config is rejected, even if disabled."""
+
+    action_config = {"simple_heading_left": [10], "simple_speed_choose_own": value}
+
+    with pytest.raises(ValueError, match="simple_speed_choose_own"):
+        ActionParser(action_config, ForwardFixesInfo(num_fixes=2))

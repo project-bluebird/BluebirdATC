@@ -125,6 +125,12 @@ class ActionParser:
         # define number of actions for a single aircraft
         num_actions = 0
 
+        unknown_actions = [name for name in action_config if name not in self.supported_actions]
+        if unknown_actions:
+            raise ValueError(
+                f"Unknown action(s) in action_config: {unknown_actions}. Supported actions: {self.supported_actions}"
+            )
+
         for action_name, param in action_config.items():
             if isinstance(param, list):
                 # validate the list: throws an exception if incorrect
