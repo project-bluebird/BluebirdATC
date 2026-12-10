@@ -107,6 +107,7 @@ class ActionParser:
         "simple_speed_increase",
         "simple_speed_decrease",
         "simple_speed_maintain_current",
+        "simple_speed_choose_own",
         # route direct
         "simple_route_direct",
         # outcomm
@@ -261,6 +262,7 @@ class ActionParser:
         self.actions_fl_intermediate = []
         self.actions_fl_exit = []
         self.actions_speed_maintain = []
+        self.actions_speed_choose_own = []
         self.actions_outcomm = []
 
         self.set_action_category_buffers()
@@ -304,6 +306,9 @@ class ActionParser:
 
             elif action_name == "simple_speed_maintain_current":
                 self.actions_speed_maintain.append(action_int)
+
+            elif action_name == "simple_speed_choose_own":
+                self.actions_speed_choose_own.append(action_int)
 
             elif action_name == "simple_route_direct":
                 self.actions_route_direct.append(action_int)
@@ -538,13 +543,17 @@ class ActionParser:
         """Get the maintain current speed actions."""
         return self.actions_speed_maintain.copy()
 
+    def get_speed_choose_actions(self) -> list[int]:
+        """Get the choose speed actions."""
+        return self.actions_speed_choose_own.copy()
+
     def get_relative_speed_actions(self) -> list[int]:
         """Get all relative speed (increase and decrease) actions."""
         return self.get_speed_increase_actions() + self.get_speed_decrease_actions()
 
     def get_absolute_speed_actions(self) -> list[int]:
         """Get all absolute speed (increase and decrease) actions."""
-        return self.get_speed_maintain_current_actions()
+        return self.get_speed_maintain_current_actions() + self.get_speed_choose_actions()
 
     def get_speed_actions(self) -> list[int]:
         """Get all speed (absolute and relative) actions."""
@@ -812,6 +821,11 @@ class ActionParser:
             assert relative_cas_speed in relative_cas_speeds
             _idx = relative_cas_speeds.index(relative_cas_speed)
             _action = _actions[_idx]
+
+        elif action_st.kind == "using_speed_limit" and action_st.value is False:
+            # choose own speed action (no ATC speed restriction)
+            _int_actions = self.get_speed_choose_actions()
+            _action = (_int_actions[0], self._action_formatter_map[_int_actions[0]]) if _int_actions else None
 
         elif action_st.kind == "route_direct_to":
             forward_fixes_info = gym_env.get_forward_fixes_info()

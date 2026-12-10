@@ -90,7 +90,33 @@ def test_change_heading_to_180_turn_is_right(
 def test_unknown_action_rejected(value: bool | list[int]):
     """An unknown action name in the config is rejected, even if disabled."""
 
-    action_config = {"simple_heading_left": [10], "simple_speed_choose_own": value}
+    action_config = {"simple_heading_left": [10], "simple_speed_unknown": value}
 
-    with pytest.raises(ValueError, match="simple_speed_choose_own"):
+    with pytest.raises(ValueError, match="simple_speed_unknown"):
         ActionParser(action_config, ForwardFixesInfo(num_fixes=2))
+
+
+def test_speed_choose_own_round_trip():
+    """`simple_speed_choose_own` converts to `using_speed_limit` False and back."""
+
+    config = SectorXEnv.get_default_env_config()
+    config.scenario_config["args"]["num_aircraft"] = 1
+    config.action_config = {"simple_speed_increase": [10], "simple_speed_choose_own": True}
+    gym_env = SectorXEnv(config=config)
+    gym_env.reset()
+    while not gym_env.get_tracked_aircraft_data():
+        gym_env.step(0)
+    action_parser = gym_env.get_action_parser()
+    callsign = next(iter(gym_env.get_tracked_aircraft_data().keys()))
+
+    choose_own = action_parser.get_speed_choose_actions()[0]
+    action_st = action_parser.convert_gym_action_to_simulator_action(callsign, choose_own, gym_env)
+    assert (action_st.kind, action_st.value) == ("using_speed_limit", False)
+    assert action_parser.convert_simulator_action_to_gym_action(action_st, gym_env) == (
+        choose_own,
+        action_parser.action_formatter_map[choose_own],
+    )
+
+    # reinstating the speed limit has no gym action
+    action_st = Action(callsign=callsign, kind="using_speed_limit", value=True)
+    assert action_parser.convert_simulator_action_to_gym_action(action_st, gym_env) is None

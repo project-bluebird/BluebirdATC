@@ -4,6 +4,7 @@ import typing
 
 from bluebird_gymnasium.actions import DEFAULT_RELATIVE_SPEED
 from bluebird_gymnasium.actions.simple.speed import (
+    speed_choose_own,
     speed_decrease,
     speed_increase,
     speed_maintain_current,
@@ -59,3 +60,14 @@ def test_speed_maintain_current(gym_env: BaseEnv):
     action = speed_maintain_current(callsign, gym_env)
     assert action.kind == "change_cas_to"
     assert action.value == selected_cas
+
+
+def test_speed_choose_own(gym_env: BaseEnv):
+    """Test `speed_choose_own` action function."""
+
+    tracked_aircraft = gym_env.get_tracked_aircraft_data()
+    callsign = next(iter(tracked_aircraft.keys()))
+
+    action = speed_choose_own(callsign, gym_env)
+    assert action.kind == "using_speed_limit"
+    assert action.value is False
