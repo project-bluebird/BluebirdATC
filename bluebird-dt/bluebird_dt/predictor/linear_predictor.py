@@ -376,7 +376,7 @@ class LinearPredictor(Predictor):
         ranks = aircraft.percentile_rank_dict
 
         if aircraft.selected_instructions.cas is None:
-            cas_trans = performance_table[f"max_{cas_key}"]  # see get_performance_table_with_maxima
+            cas_trans = performance_table[f"max_{cas_key}"]
             if cas_trans is None:
                 return False  # no CAS schedule — aircraft always uses Mach
             cas_trans += lateral_speed_offset(speed_uncertainty, cas_key, ranks.get(cas_key))

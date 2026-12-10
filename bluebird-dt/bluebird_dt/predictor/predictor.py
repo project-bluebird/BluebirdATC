@@ -489,8 +489,6 @@ class Predictor(ABC):
         )
         ground_speed, ground_track_angle = ground_speed_from_tas(horizontal_speed_kts, aircraft.heading, wind_vector)
         distance_to_travel = ground_speed * (time_evolve / 3600.0)
-        # Same as `pos.forward(distance_to_travel, ground_track_angle)`, without building a Pos2D for the result
-        # (as in update_position_with_turn_model, this skips Pos2D's latitude/longitude range check).
         lon, lat = Pos2D.geo_helper.forward(pos.lon, pos.lat, heading=ground_track_angle, distance=distance_to_travel)
 
         aircraft.lat = float(lat)

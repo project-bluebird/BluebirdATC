@@ -90,8 +90,6 @@ class RouteFollowPredictor(Predictor):
                 aircraft.speed_tas = default_aircraft_speed
 
             dx = aircraft.speed_tas * (step / 3600.0)
-            # Same as `pos.forward(dx, aircraft.heading)`, without building a Pos2D for the result (this skips
-            # Pos2D's latitude/longitude range check).
             lon, lat = Pos2D.geo_helper.forward(pos.lon, pos.lat, heading=aircraft.heading, distance=dx)
 
             aircraft.lat = float(lat)
