@@ -4,7 +4,7 @@ from math import floor
 
 from typing_extensions import override
 
-from bluebird_dt.core import Aircraft, Fixes, Pos4D, WindField
+from bluebird_dt.core import Aircraft, Fixes, Pos2D, Pos4D, WindField
 from bluebird_dt.predictor.predictor import Predictor
 
 
@@ -90,18 +90,24 @@ class RouteFollowPredictor(Predictor):
                 aircraft.speed_tas = default_aircraft_speed
 
             dx = aircraft.speed_tas * (step / 3600.0)
-            new_pos = pos.forward(dx, aircraft.heading)
+            # Same as `pos.forward(dx, aircraft.heading)`, without building a Pos2D for the result (this skips
+            # Pos2D's latitude/longitude range check).
+            lon, lat = Pos2D.geo_helper.forward(pos.lon, pos.lat, heading=aircraft.heading, distance=dx)
 
-            aircraft.lat = new_pos.lat
-            aircraft.lon = new_pos.lon
+            aircraft.lat = float(lat)
+            aircraft.lon = float(lon)
 
             # If still route following - update next_fix_index. If past the last fix,
             # set the aircraft to be not route following.
-            if aircraft.on_route and new_pos.distance(target_pos) <= self.fix_proximity_threshold:
-                aircraft.next_fix_index += 1
-                if aircraft.next_fix_index >= len(aircraft.flight_plan.route.current):
-                    aircraft.next_fix_index = None
-                    aircraft.on_route = False
+            if aircraft.on_route:
+                distance_to_fix = Pos2D.geo_helper.distance(
+                    lat=aircraft.lat, lon=aircraft.lon, lat_origin=target_pos.lat, lon_origin=target_pos.lon
+                )
+                if distance_to_fix <= self.fix_proximity_threshold:
+                    aircraft.next_fix_index += 1
+                    if aircraft.next_fix_index >= len(aircraft.flight_plan.route.current):
+                        aircraft.next_fix_index = None
+                        aircraft.on_route = False
 
             time += step
 

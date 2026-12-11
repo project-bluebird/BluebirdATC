@@ -146,7 +146,8 @@ class Area(Comparison):
         bool
         """
 
-        return self.boundary.buffer(epsilon).intersects(Point(position.lon, position.lat))
+        # same answer as `self.boundary.buffer(epsilon).intersects(point)`, without building the buffered polygon
+        return self.boundary.dwithin(Point(position.lon, position.lat), epsilon)
 
     def on_boundary(self, position: Pos2D | Pos3D | Pos4D, epsilon: float = 0.08) -> bool:
         """
