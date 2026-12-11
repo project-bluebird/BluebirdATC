@@ -53,6 +53,44 @@ def test_outcomm():
     assert sim.manager.environment.aircraft["AIR01"].on_route == False
 
 
+def test_route_direct_to_after_incomm():
+    """
+    Test that a route clearance given after incomm is kept, so the aircraft flies the route rather than holding its
+    heading
+    """
+    sim = SpringfieldScenarioManager(scenario_name="testScenario").to_simulator(
+        log_filename="test",
+        autosave_interval=None,
+    )
+    while sim.manager.environment.aircraft["AIR01"].current_sector == "background":
+        sim.evolve(6)
+    # the scenario manager update (before each step) takes the aircraft off its route
+    sim.evolve(6)
+    aircraft = sim.manager.environment.aircraft["AIR01"]
+    # taken off the route on incomm
+    assert aircraft.on_route == False
+    assert aircraft.cleared_instructions.on_route == False
+
+    # clear the aircraft direct to the next fix on its route
+    route = aircraft.flight_plan.route.current
+    fix_idx = aircraft.next_fix_index
+    assert fix_idx + 1 < len(route)  # there is a following leg to fly
+    target_fix, following_fix = route[fix_idx], route[fix_idx + 1]
+    action = Action(callsign="AIR01", kind="route_direct_to", value=target_fix, agent="test", sector="SPRINGFIELD")
+    sim.manager.receive_actions([action])
+
+    for _ in range(50):
+        sim.evolve(6)
+        aircraft = sim.manager.environment.aircraft["AIR01"]
+        # the route clearance is not overridden on later steps
+        assert aircraft.on_route == True
+        assert aircraft.cleared_instructions.on_route == True
+
+    # the aircraft has passed the fix and is following the route to the next one
+    # (route_direct_to rewrites route.current, so compare fix names rather than indices)
+    assert aircraft.flight_plan.route.current[aircraft.next_fix_index] == following_fix
+
+
 def test_landing():
     """
     Test that aircraft with final fix at EGRR are removed from the simulation 
