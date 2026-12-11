@@ -14,7 +14,7 @@ import typing_extensions
 from pydantic import BaseModel, Field, RootModel
 from typing_extensions import override
 
-from bluebird_dt.core import Action, Aircraft, Environment
+from bluebird_dt.core import Action, Aircraft, Environment, WindField
 from bluebird_dt.events import EventHandler
 from bluebird_dt.events.event_dtypes import EventDtypes
 from bluebird_dt.utility.logging_utils import (
@@ -24,7 +24,7 @@ from bluebird_dt.utility.logging_utils import (
 )
 
 if typing.TYPE_CHECKING:
-    from bluebird_dt.simulator.simconfig import SimConfig
+    from bluebird_dt.utility.config_models import SimConfig
 
 DEFAULT_TRIM_AND_CUT_TIMEDELTA = pd.Timedelta(hours=4)
 
@@ -192,11 +192,11 @@ class EventLogger:
         self._previous_incomm_states = {}
         self.fixes_df = None
         self.config = {}
-        self.wind_field_log = None
-        self.forecast_log = None
+        self.wind_field_log: WindField | None = None
+        self.forecast_log: WindField | None = None
         self.individual_sectors_log = None
         self._previous_ac_internals = []
-        self.aircraft_internals_log = []
+        self.ac_internals_log = []
 
         if log_name is not None:
             self.log_name = log_name
@@ -230,6 +230,11 @@ class EventLogger:
                 if not val1.equals(val2):
                     return False
 
+            # WindField.__eq__ can only compare against another WindField
+            elif isinstance(val1, WindField) or isinstance(val2, WindField):
+                if val1 is None or val2 is None or val1 != val2:
+                    return False
+
             # For non-DataFrame attributes, use regular comparison
             elif val1 != val2:
                 return False
@@ -241,36 +246,28 @@ class EventLogger:
         Log the wind field.
         For now, it is assumed that this will not change during the scenario.
         This static assumption may be relaxed in future.
+        Only a reference is kept here; the wind field is serialised when the logs are saved.
 
         Parameters
         ----------
         environment: Environment
             The environment to be logged
         """
-        # log the wind field and for now assume they don't change
-        if self.wind_field_log is None:
-            if environment.wind_field is None:
-                self.wind_field_log = json.dumps({})
-            else:
-                self.wind_field_log = environment.wind_field.to_json()
+        self.wind_field_log = environment.wind_field
 
     def _log_forecast(self, environment: Environment):
         """
         Log the forecasted wind field.
         For now, it is assumed that this will not change during the scenario.
         This static assumption may be relaxed in future.
+        Only a reference is kept here; the forecast is serialised when the logs are saved.
 
         Parameters
         ----------
         environment: Environment
             The environment to be logged
         """
-        # log the forecasted wind field and for now assume they don't change
-        if self.forecast_log is None:
-            if environment.forecast_wind_field is None:
-                self.forecast_log = json.dumps({})
-            else:
-                self.forecast_log = environment.forecast_wind_field.to_json()
+        self.forecast_log = environment.forecast_wind_field
 
     def log_environment(self, environment: Environment, previous_only: bool = False):
         """
@@ -398,7 +395,7 @@ class EventLogger:
         if not previous_only:
             # deepcopy as mutable objects are stored
             ac_internals_changes = copy.deepcopy(ac_internals_changes)
-            self.aircraft_internals_log.extend(ac_internals_changes)
+            self.ac_internals_log.extend(ac_internals_changes)
 
     def _log_radar(self, environment: Environment):
         """
@@ -473,7 +470,7 @@ class EventLogger:
                 and not isinstance(new_flight_log[col], list)  # pd.isna fails on lists as returns multiple bools
                 and pd.isna(new_flight_log[col])
             )
-            for col in EventDtypes.flight_dtypes
+            for col in EventDtypes.flight_plan_dtypes
             if col not in ["datetime", "start_datetime", "end_datetime", "callsign"]
         )
 
@@ -681,14 +678,14 @@ class EventLogger:
         """
         # transform flight log to dataframe
         if self.flight_log:
-            flight_df = pd.DataFrame.from_records([v for vals in self.flight_log.values() for v in vals]).astype(
-                EventDtypes.flight_dtypes
+            flight_plan_df = pd.DataFrame.from_records([v for vals in self.flight_log.values() for v in vals]).astype(
+                EventDtypes.flight_plan_dtypes
             )
         else:
             # else create empty dataframe with correct columns
-            flight_df = pd.DataFrame(columns=EventDtypes.flight_dtypes)
+            flight_plan_df = pd.DataFrame(columns=EventDtypes.flight_plan_dtypes)
 
-        return flight_df
+        return flight_plan_df
 
     def clearance_log_as_df(self) -> pd.DataFrame:
         """
@@ -773,13 +770,13 @@ class EventLogger:
             The aircraft_internals log as an EventHandler DataFrame
         """
         # transform aircraft_internals log to dataframe
-        if self.aircraft_internals_log:
+        if self.ac_internals_log:
             # deep copy the records, so that the DataFrame, and any aircraft restored from it, don't share dicts with
             # the log
-            ac_internals_df = pd.DataFrame.from_records(copy.deepcopy(self.aircraft_internals_log))
+            ac_internals_df = pd.DataFrame.from_records(copy.deepcopy(self.ac_internals_log))
         else:
             # else create empty dataframe with correct columns
-            ac_internals_df = pd.DataFrame(columns=EventDtypes.aircraft_internals_dtypes)
+            ac_internals_df = pd.DataFrame(columns=EventDtypes.ac_internals_dtypes)
 
         return ac_internals_df
 
@@ -818,13 +815,13 @@ class EventLogger:
         save_csv: bool
             A flag to determine if csv should be saved
         """
-        flight_df = self.flight_log_as_df()
+        flight_plan_df = self.flight_log_as_df()
 
         # save flight plans log
         if save_csv:
-            save_df_to_csv_tar(flight_df, tar, "flight_plan")
+            save_df_to_csv_tar(flight_plan_df, tar, "flight_plan")
 
-        save_df_to_parquet_tar(flight_df, tar, "flight_plan")
+        save_df_to_parquet_tar(flight_plan_df, tar, "flight_plan")
 
     def _save_clearances(self, tar: tarfile.TarFile, save_csv: bool | None = True):
         """
@@ -986,7 +983,7 @@ class EventLogger:
         """
         # save the wind field log to file
         # for now assume this is not mutable and was the same throughout the scenario
-        json_str = self.wind_field_log if self.wind_field_log is not None else json.dumps({}, indent=4)
+        json_str = self.wind_field_log.to_json() if self.wind_field_log is not None else json.dumps({}, indent=4)
         save_json_to_tar(json_str, tar, "wind")
 
     def _save_forecast(self, tar: tarfile.TarFile):
@@ -1000,7 +997,7 @@ class EventLogger:
         """
         # save the forecast log to file
         # for now assume this is not mutable and was the same throughout the scenario
-        json_str = self.forecast_log if self.forecast_log is not None else json.dumps({}, indent=4)
+        json_str = self.forecast_log.to_json() if self.forecast_log is not None else json.dumps({}, indent=4)
         save_json_to_tar(json_str, tar, "forecast")
 
     def _save_individual_sectors(self, tar: tarfile.TarFile):
@@ -1136,13 +1133,13 @@ class EventLogger:
         last_aircraft_internals_log_per_callsign: dict[str, typing.Any] = {}
         future_aircraft_internal_logs: list[typing.Any] = []
 
-        for log in self.aircraft_internals_log:
+        for log in self.ac_internals_log:
             if not comp(log["datetime"], comparison_datetime):
                 future_aircraft_internal_logs.append(log)
             elif not comp(log["datetime"], comparison_datetime - expire):
                 last_aircraft_internals_log_per_callsign[log["callsign"]] = log
 
-        self.aircraft_internals_log = (
+        self.ac_internals_log = (
             sorted(last_aircraft_internals_log_per_callsign.values(), key=lambda x: x["datetime"])
             + future_aircraft_internal_logs
         )
@@ -1211,9 +1208,7 @@ class EventLogger:
         self.sectors_log = [log for log in self.sectors_log if not comp(log["datetime"], comparison_datetime)]
         self.incomm_log = [log for log in self.incomm_log if not comp(log["datetime"], comparison_datetime)]
         self.coordination_log = [log for log in self.coordination_log if not comp(log["datetime"], comparison_datetime)]
-        self.aircraft_internals_log = [
-            log for log in self.aircraft_internals_log if not comp(log["datetime"], comparison_datetime)
-        ]
+        self.ac_internals_log = [log for log in self.ac_internals_log if not comp(log["datetime"], comparison_datetime)]
 
         return self
 
@@ -1227,12 +1222,12 @@ class EventLogger:
             The logged events as an EventHandler
         """
         return EventHandler(
-            radar_dataframe=self.radar_log_as_df(),
-            flight_df=self.flight_log_as_df(),
+            radar_df=self.radar_log_as_df(),
+            flight_plan_df=self.flight_log_as_df(),
             clearances_df=self.clearance_log_as_df(),
             coordination_df=self.coordination_log_as_df(),
             sectors_df=self.sectors_log_as_df(),
             incomm_df=self.incomm_log_as_df(),
-            aircraft_internals_df=self.aircraft_internals_log_as_df(),
+            ac_internals_df=self.aircraft_internals_log_as_df(),
             ac_attribute_update_df=None,  # taken into account via the ac_internals. Exists for convenience.
         )
