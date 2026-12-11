@@ -1,4 +1,5 @@
 import copy
+import logging
 import random
 
 import numpy as np
@@ -6,7 +7,8 @@ import pytest
 
 from bluebird_dt.core import Action, Environment, Fixes, FlightState, Pos4D
 from bluebird_dt.core.wind import WindField
-from bluebird_dt.predictor import LinearPredictor
+from bluebird_dt.predictor import LinearPredictor, level_by
+from bluebird_dt.predictor.linear_predictor import EXPEDITE_FACTOR
 from bluebird_dt.utility.convert import (
     FL_TO_FT,
     FT_TO_FL,
@@ -832,3 +834,163 @@ def test_shipped_performance_profiles_have_increasing_flight_levels():
         assert fls == sorted(fls) and len(fls) == len(set(fls)), (
             f"{aircraft_type}: flight_level must be strictly increasing, got {fls}"
         )
+
+
+class TestExpectLevelByFix:
+    """expect_level_by_fix,climb / ,descend: value is (cleared_fl, fix, expected_fl)."""
+
+    @staticmethod
+    def _issue(environment: Environment, callsign: str, kind: str, value: tuple):
+        aircraft = environment.aircraft[callsign]
+        aircraft.pilot.process_vertical_actions(Action(callsign, kind, value), environment)
+        return aircraft
+
+    @staticmethod
+    def _fix_location(environment: Environment, fix: str) -> tuple[float, float]:
+        pos = environment.airspace.fixes.places[fix]
+        return pos.lat, pos.lon
+
+    @pytest.mark.parametrize(
+        "kind, value",
+        [
+            ("expect_level_by_fix,descend", (120, "AIR", 100)),
+            ("expect_level_by_fix,climb", (200, "AIR", 180)),
+        ],
+    )
+    def test_expect_level_by_is_flown(
+        self, kind, value, generate_simple_environment, build_linear_predictor_with_user_supplied_performance_data
+    ):
+        """Both kinds used to raise 'Unknown level_by action kind'; they should now reach the cleared level."""
+        environment = generate_simple_environment
+        predictor = build_linear_predictor_with_user_supplied_performance_data()
+        aircraft = self._issue(environment, "AIR0", kind, value)
+
+        for _ in range(500):
+            predictor.predict_aircraft(aircraft, 6.0, environment_time=environment.time, deepcopy_aircraft=False)
+            if aircraft.fl == aircraft.selected_fl:
+                break
+
+        assert aircraft.fl == value[0]
+
+    @pytest.mark.parametrize("value", [(70, "WATER", 70), (130, "EARTH", 130)])
+    def test_descent_reaches_expected_level_just_before_fix(
+        self, value, generate_simple_environment, build_linear_predictor_with_user_supplied_performance_data
+    ):
+        environment = generate_simple_environment
+        environment.wind_field = WindField.uniform(wind_speed=30.0, wind_direction=60.0)
+        predictor = build_linear_predictor_with_user_supplied_performance_data()
+        aircraft = self._issue(environment, "AIR0", "expect_level_by_fix,descend", value)
+        location = self._fix_location(environment, value[1])
+
+        displacement_at_level = None
+        for _ in range(500):
+            predictor.predict_aircraft(aircraft, 6.0, environment_time=environment.time, deepcopy_aircraft=False)
+            if aircraft.fl == value[2]:
+                displacement_at_level = level_by.displacement_from_location(aircraft, location)
+                break
+
+        assert displacement_at_level is not None
+        # Same acceptable window as AcePredictor (0-2 nmi before the level by point)
+        assert 0.0 <= displacement_at_level <= 2.0
+
+    def test_descent_stops_at_cleared_level_using_expected_level_rate(
+        self, generate_simple_environment, build_linear_predictor_with_user_supplied_performance_data
+    ):
+        """The expected level sets the rate; the aircraft still only descends to its cleared level."""
+        rates = {}
+        for value in [(110, "WATER", 70), (110, "WATER", 110)]:
+            environment = copy.deepcopy(generate_simple_environment)
+            predictor = build_linear_predictor_with_user_supplied_performance_data()
+            aircraft = self._issue(environment, "AIR0", "expect_level_by_fix,descend", value)
+            predictor.predict_aircraft(aircraft, 6.0, environment_time=environment.time, deepcopy_aircraft=False)
+            rates[value[2]] = aircraft.predictor_params["calculated_rocd"]
+            for _ in range(500):
+                predictor.predict_aircraft(aircraft, 6.0, environment_time=environment.time, deepcopy_aircraft=False)
+                if aircraft.fl == aircraft.selected_fl:
+                    break
+            assert aircraft.fl == 110
+
+        assert rates[70] > rates[110]
+
+    @pytest.mark.parametrize("fix, expected_mode", [("EARTH", "expedited"), ("WATER", "nominal")])
+    def test_climb_mode(
+        self, fix, expected_mode, generate_simple_environment, build_linear_predictor_with_user_supplied_performance_data
+    ):
+        environment = generate_simple_environment
+        predictor = build_linear_predictor_with_user_supplied_performance_data()
+        aircraft = self._issue(environment, "AIR0", "expect_level_by_fix,climb", (250, fix, 250))
+
+        predictor.predict_aircraft(aircraft, 1.0, environment_time=environment.time, deepcopy_aircraft=False)
+
+        assert aircraft.predictor_params["climb_levelby_mode"] == expected_mode
+        nominal = predictor.vertical_speed_from_tables(aircraft)
+        if expected_mode == "expedited":
+            assert aircraft.vertical_speed == pytest.approx(nominal * EXPEDITE_FACTOR, rel=0.01)
+        else:
+            assert aircraft.vertical_speed == pytest.approx(nominal, rel=0.01)
+
+    def test_fix_behind_aircraft_flown_as_standard_climb(
+        self, generate_simple_environment, build_linear_predictor_with_user_supplied_performance_data, caplog
+    ):
+        environment = generate_simple_environment
+        predictor = build_linear_predictor_with_user_supplied_performance_data()
+        # AIR0 starts at FIRE, flying away from it
+        aircraft = self._issue(environment, "AIR0", "expect_level_by_fix,climb", (250, "FIRE", 250))
+
+        with caplog.at_level(logging.WARNING):
+            predictor.predict_aircraft(aircraft, 6.0, environment_time=environment.time, deepcopy_aircraft=False)
+
+        assert any("Invalid expect_level_by_fix" in message for message in caplog.messages)
+        assert aircraft.predictor_params["levelby_invalid"] is True
+        assert aircraft.vertical_speed == pytest.approx(predictor.vertical_speed_from_tables(aircraft), rel=0.01)
+
+    def test_new_clearance_resets_state_and_level_off_clears_it(
+        self, generate_simple_environment, build_linear_predictor_with_user_supplied_performance_data
+    ):
+        environment = generate_simple_environment
+        predictor = build_linear_predictor_with_user_supplied_performance_data()
+        aircraft = self._issue(environment, "AIR0", "expect_level_by_fix,descend", (70, "WATER", 70))
+        predictor.predict_aircraft(aircraft, 6.0, environment_time=environment.time, deepcopy_aircraft=False)
+        first_rate = aircraft.predictor_params["calculated_rocd"]
+        assert aircraft.predictor_params["level_by_clearance"].endswith("(70, 'WATER', 70)")
+
+        self._issue(environment, "AIR0", "expect_level_by_fix,descend", (100, "EARTH", 100))
+        predictor.predict_aircraft(aircraft, 6.0, environment_time=environment.time, deepcopy_aircraft=False)
+        assert aircraft.predictor_params["level_by_clearance"].endswith("(100, 'EARTH', 100)")
+        assert aircraft.predictor_params["calculated_rocd"] > first_rate
+
+        for _ in range(500):
+            predictor.predict_aircraft(aircraft, 6.0, environment_time=environment.time, deepcopy_aircraft=False)
+            if aircraft.fl == aircraft.selected_fl:
+                break
+        assert aircraft.fl == 100
+        assert aircraft.predictor_params["level_by_clearance"] is None
+        assert aircraft.predictor_params["calculated_rocd"] is None
+
+    def test_other_clearance_invalidates_cached_expect_profile(
+        self, generate_simple_environment, build_linear_predictor_with_user_supplied_performance_data
+    ):
+        environment = generate_simple_environment
+        predictor = build_linear_predictor_with_user_supplied_performance_data()
+        aircraft = self._issue(environment, "AIR0", "expect_level_by_fix,descend", (70, "WATER", 70))
+        predictor.predict_aircraft(aircraft, 6.0, environment_time=environment.time, deepcopy_aircraft=False)
+
+        self._issue(environment, "AIR0", "change_flight_level_to", 80)
+        predictor.predict_aircraft(aircraft, 6.0, environment_time=environment.time, deepcopy_aircraft=False)
+
+        assert aircraft.predictor_params["level_by_clearance"] is None
+
+    def test_descent_that_cannot_make_fix_is_capped_with_warning(
+        self, generate_simple_environment, build_linear_predictor_with_user_supplied_performance_data, caplog
+    ):
+        environment = generate_simple_environment
+        predictor = build_linear_predictor_with_user_supplied_performance_data()
+        # 50 FL in ~12 nmi is beyond EXPEDITE_FACTOR x the nominal rate of descent
+        aircraft = self._issue(environment, "AIR0", "expect_level_by_fix,descend", (100, "EARTH", 100))
+
+        with caplog.at_level(logging.WARNING):
+            predictor.predict_aircraft(aircraft, 1.0, environment_time=environment.time, deepcopy_aircraft=False)
+
+        assert any("cannot make the expect_level_by_fix point" in message for message in caplog.messages)
+        nominal = abs(predictor.vertical_speed_from_tables(aircraft))
+        assert aircraft.vertical_speed == pytest.approx(-nominal * EXPEDITE_FACTOR, rel=0.01)

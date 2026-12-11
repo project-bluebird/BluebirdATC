@@ -8,6 +8,7 @@ from typing_extensions import override
 from bluebird_dt.core import Aircraft, Fixes, FlightState, Pos4D
 from bluebird_dt.core.wind import WindField
 from bluebird_dt.logger import logger
+from bluebird_dt.predictor import level_by
 from bluebird_dt.predictor.predictor import Predictor
 from bluebird_dt.utility.convert import (
     FL_TO_FT,
@@ -33,6 +34,16 @@ from bluebird_dt.utility.performance import (
     lateral_speed_offset,
     rocd_from_table,
 )
+
+DESCEND_LEVEL_BY_KINDS = ("descend_when_ready,level_by_fix", "descend_now,level_by_fix")
+EXPECT_LEVEL_BY_KINDS = ("expect_level_by_fix,climb", "expect_level_by_fix,descend")
+
+# Expect level by fix parameters
+LEVEL_BY_FIX_AIM_NMI = 1.0  # Distance [nmi] before the level by point to aim to reach the expected flight level
+EXPECT_MIN_ROD = 500.0  # Minimum fixed rate of descent [ft/min]
+# Factor applied to the nominal table rate for an expedited climb or descent. The Linear performance tables have no
+# max_roc / max_rod columns (unlike the ACE tables), so this stands in for them.
+EXPEDITE_FACTOR = 1.5
 
 
 class LinearPredictor(Predictor):
@@ -465,11 +476,26 @@ class LinearPredictor(Predictor):
         if aircraft.fl == aircraft.selected_fl:
             return
 
-        # Deal with level_by_fix actions
         action = aircraft.selected_instructions.vertical_action
+
+        # Deal with expect level by fix actions
+        if action is not None and action.kind in EXPECT_LEVEL_BY_KINDS:
+            if self.fixes is None:
+                logger.warning(
+                    "As fixes=None, the predictor cannot perform the 'expect_level_by_fix' action.",
+                    stacklevel=2,
+                )
+                return
+            self.update_expect_level_by(aircraft)
+
+        # Any other vertical clearance supersedes an earlier expect level by, so its cached profile must not be reused
+        elif aircraft.predictor_params.get("level_by_clearance") is not None:
+            aircraft.predictor_params["level_by_clearance"] = None
+
+        # Deal with descend level_by_fix actions
         if (
             action is not None
-            and "level_by_fix" in action.kind
+            and action.kind in DESCEND_LEVEL_BY_KINDS
             and not aircraft.predictor_params.get("descending_to_level_by_point")
         ):
             if self.fixes is None:
@@ -517,11 +543,209 @@ class LinearPredictor(Predictor):
             aircraft.fl = aircraft.selected_fl
 
             aircraft.vertical_speed = 0.0
-            aircraft.predictor_params["descending_to_level_by_point"] = False
+            self.reset_level_by_state(aircraft)
 
         # otherwise, either climb/descend as required
         else:
             aircraft.fl += fl_change
+
+    @staticmethod
+    def reset_level_by_state(aircraft: Aircraft):
+        """
+        Reset the predictor parameters for level by fix actions.
+
+        The rate, the point to be level by and the climb mode are only valid for the clearance they were worked out
+        for, so they are cleared both when a new clearance is issued and once the aircraft has levelled out. The keys
+        match those used by AcePredictor, so the state stays consistent if a scenario switches predictor.
+
+        Parameters
+        ----------
+        aircraft: Aircraft
+            An aircraft
+        """
+        aircraft.predictor_params["level_by_clearance"] = None
+        aircraft.predictor_params["calculated_rocd"] = None
+        aircraft.predictor_params["climb_levelby_mode"] = None
+        aircraft.predictor_params["levelby_location"] = None
+        aircraft.predictor_params["levelby_invalid"] = False
+        aircraft.predictor_params["descending_to_level_by_point"] = False
+        aircraft.predictor_params["was_on_route"] = None
+
+    def update_expect_level_by(self, aircraft: Aircraft):
+        """
+        Set the vertical speed of an aircraft flying an expect_level_by_fix clearance.
+
+        The clearance value is (cleared_fl, fix, expected_fl). The aircraft climbs or descends to its selected (cleared)
+        flight level; the expected flight level at the fix only shapes the rate it does so at, as in AcePredictor:
+
+        - descend: descend now at one fixed rate that would reach the expected flight level (or the selected flight
+          level, if the aircraft is already below the expected one) LEVEL_BY_FIX_AIM_NMI before the level by point.
+          AcePredictor fixes this rate once by simulating the descent ahead of time; here it has a closed form, which
+          assumes the current ground speed, so it is worked out again every step. That keeps it on target as the
+          ground speed changes with flight level, and after the aircraft joins or leaves its route or turns. It is
+          clamped to [EXPECT_MIN_ROD, EXPEDITE_FACTOR x nominal rate].
+        - climb: climb at the nominal rate if that reaches the expected flight level before the level by point,
+          otherwise at EXPEDITE_FACTOR x the nominal rate. The mode is chosen once per clearance.
+
+        An invalid clearance (the level by point is behind the aircraft, or cannot be projected onto its route) is
+        flown as a standard climb or descent at the nominal rate, with a warning.
+
+        Must be called after update_vertical_speeds, which sets the nominal (table) vertical speed with the correct
+        sign.
+
+        Parameters
+        ----------
+        aircraft: Aircraft
+            An aircraft whose selected vertical action is an expect_level_by_fix kind
+        """
+        assert self.fixes is not None
+        action = aircraft.selected_instructions.vertical_action
+        assert action is not None
+        assert isinstance(action.value, tuple)
+        params = aircraft.predictor_params
+
+        # A newly issued or amended clearance invalidates the profile cached for the previous one.
+        # Held as a string so it still compares equal after a predictor_params round trip.
+        clearance = f"{action.kind}:{action.value}"
+        if params.get("level_by_clearance") != clearance:
+            self.reset_level_by_state(aircraft)
+            params["level_by_clearance"] = clearance
+            params["was_on_route"] = aircraft.on_route
+
+        if params.get("levelby_invalid"):
+            return  # standard climb or descent at the nominal rate
+
+        target_fix, expected_fl = action.value[1], action.value[2]
+
+        if params.get("levelby_location") is None:
+            location = level_by.levelby_location(aircraft, target_fix, self.fixes)
+            if location is None:
+                self._invalid_expect_level_by(aircraft, f"{target_fix} cannot be projected onto the route")
+                return
+            params["levelby_location"] = location
+
+        nominal_rocd = abs(aircraft.vertical_speed)  # [ft/min], from update_vertical_speeds
+
+        if aircraft.flight_state is FlightState.DESCEND:
+            first_calculation = params.get("calculated_rocd") is None
+            # expected_fl only has to be made at the fix; below it that constraint is already met
+            target_fl = expected_fl if expected_fl < aircraft.fl else aircraft.selected_fl
+            rod = self.rod_to_reach_fl_by_location(
+                aircraft, target_fl, params["levelby_location"], nominal_rocd, warn=first_calculation
+            )
+            if rod is None:
+                if first_calculation:
+                    self._invalid_expect_level_by(aircraft, f"the aircraft is already past {target_fix}")
+                    return
+                # Passed the point mid-descent: carry on at the last rate down to the selected flight level
+                rod = params["calculated_rocd"]
+
+            params["calculated_rocd"] = rod
+            params["descending_to_level_by_point"] = True
+            params["was_on_route"] = aircraft.on_route
+            aircraft.vertical_speed = -rod
+
+        elif aircraft.flight_state is FlightState.CLIMB:
+            if params.get("climb_levelby_mode") is None:
+                params["climb_levelby_mode"] = "nominal"
+                if expected_fl > aircraft.fl:
+                    displacement = level_by.displacement_from_location(aircraft, params["levelby_location"])
+                    if displacement <= 0:
+                        self._invalid_expect_level_by(aircraft, f"the aircraft is already past {target_fix}")
+                        return
+                    needed = self.distance_for_vertical_change(aircraft, expected_fl, nominal_rocd)
+                    if needed is not None and needed > displacement:
+                        params["climb_levelby_mode"] = "expedited"
+
+            if params["climb_levelby_mode"] == "expedited":
+                aircraft.vertical_speed = nominal_rocd * EXPEDITE_FACTOR
+
+    @staticmethod
+    def _invalid_expect_level_by(aircraft: Aircraft, reason: str):
+        """Flag an expect level by clearance that cannot be flown, so it is flown as a standard climb or descent."""
+        logger.warning(
+            f"Invalid expect_level_by_fix for {aircraft.callsign}: {reason}. Treating as standard climb or descent.",
+            stacklevel=3,
+        )
+        aircraft.predictor_params["levelby_invalid"] = True
+
+    @staticmethod
+    def distance_for_vertical_change(aircraft: Aircraft, target_fl: float, rocd: float) -> float | None:
+        """
+        Horizontal distance [nmi] needed to climb or descend from the current flight level to target_fl at a constant
+        rate and the current ground speed.
+
+        Parameters
+        ----------
+        aircraft: Aircraft
+            An aircraft
+        target_fl: float
+            Flight level to reach
+        rocd: float
+            Rate of climb or descent [ft/min], positive
+
+        Returns
+        -------
+        float | None
+            The distance [nmi], or None if the rate or the ground speed is not positive.
+        """
+        if rocd <= 0 or not aircraft.ground_speed:
+            return None
+        minutes = abs(target_fl - aircraft.fl) * FL_TO_FT / rocd
+        return aircraft.ground_speed * minutes / 60
+
+    @staticmethod
+    def rod_to_reach_fl_by_location(
+        aircraft: Aircraft, target_fl: float, location: tuple[float, float], nominal_rod: float, warn: bool = True
+    ) -> float | None:
+        """
+        Fixed rate of descent [ft/min, positive] that reaches target_fl LEVEL_BY_FIX_AIM_NMI before location.
+
+        The LinearPredictor flies at a constant ground speed, so this has a closed form; AcePredictor instead searches
+        for the rate by simulating the descent. The rate is clamped to [EXPECT_MIN_ROD, EXPEDITE_FACTOR x nominal_rod],
+        with a warning if the point cannot be made even at the upper limit.
+
+        Parameters
+        ----------
+        aircraft: Aircraft
+            An aircraft
+        target_fl: float
+            Flight level to be at by the level by point
+        location: tuple[float, float]
+            (lat, lon) of the level by point [deg]
+        nominal_rod: float
+            Nominal rate of descent [ft/min, positive] for the aircraft at its current flight level
+        warn: bool, default True
+            Whether to log a warning if the point cannot be made even at the upper limit
+
+        Returns
+        -------
+        float | None
+            The rate of descent, or None if the aircraft has already passed the level by point.
+        """
+        displacement = level_by.displacement_from_location(aircraft, location)
+        if displacement <= 0:
+            return None
+
+        max_rod = max(nominal_rod * EXPEDITE_FACTOR, EXPECT_MIN_ROD)
+        available_nmi = displacement - LEVEL_BY_FIX_AIM_NMI
+        vertical_ft = max(aircraft.fl - target_fl, 0.0) * FL_TO_FT
+
+        if available_nmi <= 0 or not aircraft.ground_speed:
+            rod = max_rod
+        else:
+            rod = vertical_ft / (available_nmi / aircraft.ground_speed * 60)
+
+        if rod > max_rod:
+            if warn:
+                logger.warning(
+                    f"{aircraft.callsign} cannot make the expect_level_by_fix point even at {max_rod:.0f} ft/min; "
+                    f"using that rate.",
+                    stacklevel=3,
+                )
+            rod = max_rod
+
+        return max(rod, EXPECT_MIN_ROD)
 
     def distance_for_fl_change(self, aircraft: Aircraft) -> float | None:
         """
