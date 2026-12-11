@@ -1,8 +1,15 @@
 from __future__ import annotations
 
 import pytest
+from bluebird_dt.core.pos2d import Pos2D
 
-from bluebird_gymnasium.utils.geo_utils import angle_diff, left_right_check, line_colinear, line_overlap
+from bluebird_gymnasium.utils.geo_utils import (
+    angle_diff,
+    left_right_check,
+    line_colinear,
+    line_overlap,
+    line_parallel,
+)
 from bluebird_gymnasium.utils.types import TurnDirection
 
 
@@ -59,6 +66,9 @@ class _StubPoint:
     def bearing_to(self, other: _StubPoint) -> float:
         return self._bearings[(self.name, other.name)]
 
+    def distance(self, other: _StubPoint) -> float:
+        return 0.0 if self.name == other.name else 1.0
+
 
 def _points(bearings: dict[tuple[str, str], float]) -> dict[str, _StubPoint]:
     return {name: _StubPoint(name, bearings) for name in "ABCD"}
@@ -92,3 +102,35 @@ def test_line_overlap_across_north():
     p = _points(NORTH_LINE_BEARINGS)
 
     assert line_overlap((p["A"], p["B"]), (p["C"], p["D"]))
+
+
+# three evenly spaced points along a great circle, heading north (a meridian)
+# or east (the equator).
+GREAT_CIRCLE_POINTS = {
+    "north": (Pos2D(51.0, -1.0), Pos2D(51.1, -1.0), Pos2D(51.2, -1.0)),
+    "east": (Pos2D(0.0, -1.0), Pos2D(0.0, -0.9), Pos2D(0.0, -0.8)),
+}
+
+
+@pytest.mark.parametrize("heading", ["north", "east"])
+def test_lines_sharing_points(heading: str):
+    """Lines that share end points are compared the same way whatever their heading."""
+
+    a, b, c = GREAT_CIRCLE_POINTS[heading]
+
+    # identical lines
+    assert line_colinear((a, b), (a, b))
+    assert line_overlap((a, b), (a, b))
+    assert not line_parallel((a, b), (a, b))
+
+    # same start, one line longer
+    assert line_overlap((a, c), (a, b))
+
+    # end of one line is the start of the other: a shared point is not an overlap
+    assert line_colinear((a, b), (b, c))
+    assert not line_overlap((a, b), (b, c))
+
+    # a line of zero length has no direction
+    assert not line_colinear((a, a), (a, b))
+    assert not line_overlap((a, a), (a, b))
+    assert not line_parallel((a, a), (a, b))
