@@ -69,5 +69,5 @@ def test_speed_choose_own(gym_env: BaseEnv):
     callsign = next(iter(tracked_aircraft.keys()))
 
     action = speed_choose_own(callsign, gym_env)
-    assert action.kind == "change_cas_to"
-    assert action.value is None
+    assert action.kind == "using_speed_limit"
+    assert action.value is False
