@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from typing_extensions import override
 
 from bluebird_dt.mixin import Comparison
+from bluebird_dt.utility.constants import LONDON_TRANSITION_ALT_FT
 from bluebird_dt.utility.models import BandboxSectorName, IndividualSectorName
 from bluebird_dt.utility.supported_actions import SUPPORTED_ACTIONS
 
@@ -84,6 +85,7 @@ class Action(Comparison, typing.Generic[TSector]):
             cleared level. The value property should be (cleared level: int, target fix: str, expected level
             at target fix: int)
             - `expect_level_by_fix,descend`: Equivalent to the expect_level_by_fix,climb, but for descends
+            - `change_altitude_to`: go to the specified altitude
 
         value: Union[int, float, str]
             Allowed values for each Action kind differs:
@@ -95,17 +97,17 @@ class Action(Comparison, typing.Generic[TSector]):
             - `maintain_current_heading`: value will be automatically set to 0
             - `change_flight_level_to`: int
             - `change_flight_level_by`: int
-            - `change_cas_to`: int or None (None indicates "fly at own speed")
             - `descend_when_ready,level_by_fix`: tuple[int, str]
             - `descend_now,level_by_fix`: tuple[int, str]
-            - `expect_level_by_fix,descend`: tuple[int, str, int]
-            - `expect_level_by_fix,climb`: tuple[int, str, int]
-            - `change_cas_to`: float or None (None indicates "fly at own speed")
+            - `change_cas_to`: int or None (None indicates "fly at own speed")
             - `change_mach_to`: float or None (None indicates "fly at own speed")
             - `change_vertical_speed_to`: float
             - `outcomm`: str
             - `using_speed_limit`: bool
             - `message`: str
+            - `expect_level_by_fix,climb`: tuple[int, str, int]
+            - `expect_level_by_fix,descend`: tuple[int, str, int]
+            - `change_altitude_to`: int
 
         agent: str, optional
             Optional string indicating who sent the Action. In the case of having multiple
@@ -183,6 +185,7 @@ class Action(Comparison, typing.Generic[TSector]):
             "change_heading_to_by_direction",
             "expect_level_by_fix,climb",
             "expect_level_by_fix,descend",
+            "change_altitude_to",
         ]:
             raise Exception(f"Value cannot be None for action kind {self.kind}")
 
@@ -271,6 +274,13 @@ class Action(Comparison, typing.Generic[TSector]):
                     f"{value} of type {type(value)}"
                 )
             self._value = value
+        elif self.kind == "change_altitude_to":
+            self._value = int(float(value))
+            if self._value > LONDON_TRANSITION_ALT_FT:
+                raise ValueError(
+                    f"Selected altitude {self._value} is above "
+                    f"the London transition altitude ({LONDON_TRANSITION_ALT_FT}ft)"
+                )
 
     @staticmethod
     def from_str(s: str) -> Action:
