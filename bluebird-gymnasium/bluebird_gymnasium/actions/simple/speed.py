@@ -94,7 +94,7 @@ def speed_maintain_current(
         callsign: defines the identifier of the aircraft.
         gym_env: defines the gymnasium environment.
         value: defines the value to pass to the simulator action.
-            This is argument is ignored. Defaults to None.
+            This argument is ignored. Defaults to None.
         agent: defines the name of agent. Defaults to 'Agent'.
 
     Return:
@@ -119,13 +119,15 @@ def speed_choose_own(
     value: Number | None = None,  # noqa: ARG001
     agent: str = "Agent",
 ) -> Action:
-    """Generate a simulator action to instruct an aircraft to choose own speed.
+    """Generate a simulator action to remove ATC speed restrictions on an aircraft.
+
+    The aircraft then chooses its own speed ("no ATC speed restriction").
 
     Args:
         callsign: defines the identifier of the aircraft.
         gym_env: defines the gymnasium environment.
         value: defines the value to pass to the simulator action.
-            This is argument is ignored. Defaults to None.
+            This argument is ignored. Defaults to None.
         agent: defines the name of agent. Defaults to 'Agent'.
 
     Return:
@@ -135,4 +137,4 @@ def speed_choose_own(
     consistency purpose with other simulator actions.
     """
 
-    return Action(callsign, "change_cas_to", None, agent=agent)
+    return Action(callsign, "using_speed_limit", False, agent=agent)

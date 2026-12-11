@@ -215,7 +215,7 @@ def lateral_centreline_distance_shaped(gym_env: BaseEnv, callsign: str, action: 
         # get categories of heading actions
         action_parser = gym_env.get_action_parser()
         actions_decr_hd = action_parser.get_heading_left_actions()
-        actions_incr_hd = action_parser.get_heading_left_actions()
+        actions_incr_hd = action_parser.get_heading_right_actions()
 
         if centre_dist < epsilon_centreline:  # aircraft on centreline
             places = simulator_env.airspace.fixes.places

@@ -36,7 +36,7 @@ The action mapping differs slightly for the single (centralised) and multi-agent
 - `simple_speed_decrease`: A relative speed action that instructs an aircraft to reduce its speed below its current calibrated airspeed (CAS). It can be set to a list of integer values in multiples of 10 for specific instructions or a boolean value to disable the action.
 - `simple_speed_increase`: A relative speed action that instructs an aircraft to increase its speed above its current calibrated airspeed (CAS). It can be set to a list of integer values in multiples of 10 for specific instructions or a boolean value to disable the action.
 - `simple_speed_maintain_current`: An absolute action that instructs an aircraft to maintain its current calibrated airspeed (CAS). It can be activated or deactivated based on a boolean value.
-- `simple_speed_choose_own`: An absolute action that instructs an aircraft to choose its own current calibrated airspeed (CAS). It can be activated or deactivated based on a boolean value.
+- `simple_speed_choose_own`: An absolute action that removes ATC speed restrictions on an aircraft so it chooses its own speed ("no ATC speed restriction"). It can be activated or deactivated based on a boolean value.
 
 ### Other Actions
 

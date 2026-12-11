@@ -57,20 +57,25 @@ def left_right_check(reference: float, target: float) -> int:
          or vice versa.
 
     Args:
-        reference: bearing of position 1 (in degrees).
-        target: bearing of position 2 (in degrees).
+        reference: angle of position 1 (in degrees).
+        target: angle of position 2 (in degrees).
 
     Return:
         the direction of turn, encoded as an ternary:
          0: no turn
-         1: the reference would need to turn right to the target bearing.
-        -1: the reference would need to turn left to the target bearing.
+         1: the reference would need to turn right to the target angle.
+        -1: the reference would need to turn left to the target angle.
+
+    A 180 degree turn is taken as right.
     """
+    reference %= 360
+    target %= 360
+
     direction = None
     if reference == target:
         direction = TurnDirection.NO_TURN
-    elif (reference < target and target - reference < 180.0) or (  # 180 degrees
-        reference > target and reference - target > 180.0  # 180 degrees
+    elif (reference < target and target - reference <= 180.0) or (  # 180 degrees
+        reference > target and reference - target >= 180.0  # 180 degrees
     ):
         direction = TurnDirection.RIGHT
     else:
@@ -1301,14 +1306,30 @@ def path_intersection(
 
 
 ############ line parallel, colinearity and overlap.
+# positions closer than this (in nautical miles) are treated as the same point.
+COINCIDENT_DISTANCE = 1e-6
+
+
+def _coincident(pos_1: Pos2D, pos_2: Pos2D) -> bool:
+    """Whether two positions are the same point, so there is no bearing between them."""
+    return pos_1.distance(pos_2) <= COINCIDENT_DISTANCE
+
+
+def _lies_along(pos_1: Pos2D, pos_2: Pos2D, reference: float, epsilon: float) -> bool:
+    """Whether `pos_2` lies in the direction `reference` from `pos_1`.
+
+    A position at `pos_1` lies in every direction.
+    """
+    return _coincident(pos_1, pos_2) or angle_diff(pos_1.bearing_to(pos_2), reference) <= epsilon
+
+
 def line_parallel(line_1: Line | NamedLine, line_2: Line | NamedLine, epsilon: float = 1e-2) -> bool:
     """Determine whether two lines/segments are parallel.
 
     Determines the parallelism by
     (i)  checking whether two lines have the same gradient/slope, approximated
          using the angular equality of the lines. for each line, the angle is
-         computed as bearing from the start to the finish position of the line
-         line.
+         computed as bearing from the start to the finish position of the line.
     (ii) and, checking whether the lines are *latitudinally* separated.
 
     Args:
@@ -1323,19 +1344,27 @@ def line_parallel(line_1: Line | NamedLine, line_2: Line | NamedLine, epsilon: f
         Otherwise, False is returned.
     """
 
+    # a line of zero length has no direction.
+    if _coincident(*line_1) or _coincident(*line_2):
+        return False
+
     # step 1: check that the two lines have the same (or similar) angles.
     line_1_angle = line_1[0].bearing_to(line_1[1])
     line_2_angle = line_2[0].bearing_to(line_2[1])
     angular_diff = angle_diff(line_1_angle, line_2_angle)
 
-    line_2_angle_reverse = angle_diff(line_2_angle, 180)
+    line_2_angle_reverse = (line_2_angle + 180) % 360
     angular_diff2 = angle_diff(line_1_angle, line_2_angle_reverse)
 
     if angular_diff <= epsilon or angular_diff2 <= epsilon:
-        # step 2: check for latitudinal separation
-        bearing = line_1[0].bearing_to(line_2[0])
-
-        parallel_status = angle_diff(bearing, line_1_angle) > epsilon
+        # step 2: check for latitudinal separation. the lines are colinear
+        # (not parallel) if line 2 lies ahead of or behind line 1.
+        forward_reference = line_1_angle
+        reverse_reference = (forward_reference + 180) % 360
+        parallel_status = not (
+            _lies_along(line_1[0], line_2[0], forward_reference, epsilon)
+            or _lies_along(line_1[0], line_2[0], reverse_reference, epsilon)
+        )
 
     else:
         parallel_status = False
@@ -1349,8 +1378,7 @@ def line_colinear(line_1: Line | NamedLine, line_2: Line | NamedLine, epsilon: f
     Determines the colinearity by:
     (i)  checking whether two lines have the same gradient/slope, approximated
          using the angular equality of the lines. for each line, the angle is
-         computed as bearing from the start to the finish position of the line
-         line.
+         computed as bearing from the start to the finish position of the line.
     (ii) and, checking whether the lines are *longitudinally* separated or
          directly overlapping.
 
@@ -1369,21 +1397,25 @@ def line_colinear(line_1: Line | NamedLine, line_2: Line | NamedLine, epsilon: f
         Otherwise, False is returned.
     """
 
+    # a line of zero length has no direction.
+    if _coincident(*line_1) or _coincident(*line_2):
+        return False
+
     # step 1: check that the two lines have the same (or similar) angles.
     line_1_angle = line_1[0].bearing_to(line_1[1])
     line_2_angle = line_2[0].bearing_to(line_2[1])
-    angular_diff = abs(line_1_angle - line_2_angle)
+    angular_diff = angle_diff(line_1_angle, line_2_angle)
 
     line_2_angle_reverse = (line_2_angle + 180) % 360
-    angular_diff_reverse = abs(line_1_angle - line_2_angle_reverse)
+    angular_diff_reverse = angle_diff(line_1_angle, line_2_angle_reverse)
 
     if angular_diff <= epsilon or angular_diff_reverse <= epsilon:
         # step 2: check for longitudinal separation or overlap
-        bearing = line_1[0].bearing_to(line_2[0])
-
         forward_reference = line_1_angle
         reverse_reference = (forward_reference + 180) % 360
-        colinear_status = abs(bearing - forward_reference) <= epsilon or abs(bearing - reverse_reference) <= epsilon
+        colinear_status = _lies_along(line_1[0], line_2[0], forward_reference, epsilon) or _lies_along(
+            line_1[0], line_2[0], reverse_reference, epsilon
+        )
 
     else:
         colinear_status = False
@@ -1411,31 +1443,30 @@ def line_overlap(line_1: Line | NamedLine, line_2: Line | NamedLine, epsilon: fl
         return False
 
     # step 2: check for overlap given the current length of both lines
-    # (without any further extensions to them).
-    angle_l1_start_l2_start = line_1[0].bearing_to(line_2[0])
-    angle_l1_end_l2_start = line_1[1].bearing_to(line_2[0])
+    # (without any further extensions to them). the lines don't overlap if
+    # both ends of line 2 lie ahead of both ends of line 1, or behind them.
+    # a shared end point alone is not an overlap.
+    l1_start, l1_end = line_1[0], line_1[1]
+    l2_start, l2_end = line_2[0], line_2[1]
 
-    angle_l1_start_l2_end = line_1[0].bearing_to(line_2[1])
-    angle_l1_end_l2_end = line_1[1].bearing_to(line_2[1])
-
-    fwd_ref = line_1[0].bearing_to(line_1[1])  # forward reference
+    fwd_ref = l1_start.bearing_to(l1_end)  # forward reference
     rev_ref = (fwd_ref + 180) % 360  # reverse reference
 
     # forward reference check: line 1 start, end to line 2 start
-    f_l1_start_l2_start = abs(angle_l1_start_l2_start - fwd_ref) <= epsilon
-    f_l1_end_l2_start = abs(angle_l1_end_l2_start - fwd_ref) <= epsilon
+    f_l1_start_l2_start = _lies_along(l1_start, l2_start, fwd_ref, epsilon)
+    f_l1_end_l2_start = _lies_along(l1_end, l2_start, fwd_ref, epsilon)
 
     # forward reference check: line 1 start, end to line 2 end
-    f_l1_start_l2_end = abs(angle_l1_start_l2_end - fwd_ref) <= epsilon
-    f_l1_end_l2_end = abs(angle_l1_end_l2_end - fwd_ref) <= epsilon
+    f_l1_start_l2_end = _lies_along(l1_start, l2_end, fwd_ref, epsilon)
+    f_l1_end_l2_end = _lies_along(l1_end, l2_end, fwd_ref, epsilon)
 
     # reverse reference check: line 1 start, end to line 2 start
-    r_l1_start_l2_start = abs(angle_l1_start_l2_start - rev_ref) <= epsilon
-    r_l1_end_l2_start = abs(angle_l1_end_l2_start - rev_ref) <= epsilon
+    r_l1_start_l2_start = _lies_along(l1_start, l2_start, rev_ref, epsilon)
+    r_l1_end_l2_start = _lies_along(l1_end, l2_start, rev_ref, epsilon)
 
     # reverse reference check: line 1 start, end to line 2 end
-    r_l1_start_l2_end = abs(angle_l1_start_l2_end - rev_ref) <= epsilon
-    r_l1_end_l2_end = abs(angle_l1_end_l2_end - rev_ref) <= epsilon
+    r_l1_start_l2_end = _lies_along(l1_start, l2_end, rev_ref, epsilon)
+    r_l1_end_l2_end = _lies_along(l1_end, l2_end, rev_ref, epsilon)
 
     no_overlap = (f_l1_start_l2_start and f_l1_end_l2_start and f_l1_start_l2_end and f_l1_end_l2_end) or (
         r_l1_start_l2_start and r_l1_end_l2_start and r_l1_start_l2_end and r_l1_end_l2_end
