@@ -10,7 +10,21 @@ from bluebird_gymnasium.envs import SectorXEnv
 from bluebird_gymnasium.utils.types import ForwardFixesInfo, PositionStatus
 
 if typing.TYPE_CHECKING:
+    from bluebird_gymnasium.envs import EnvConfig
     from bluebird_gymnasium.envs.base import BaseEnv
+
+
+def _env_with_tracked_aircraft(config: EnvConfig) -> SectorXEnv:
+    """Build and reset the environment, then step until an aircraft is tracked."""
+
+    env = SectorXEnv(config=config)
+    env.reset()
+    for _ in range(100):
+        if env.get_tracked_aircraft_data():
+            break
+        env.step(0)
+    assert env.get_tracked_aircraft_data(), "no aircraft tracked after 100 steps"
+    return env
 
 
 def _set_selected_headings(monkeypatch: pytest.MonkeyPatch, gym_env: BaseEnv, previous: float, current: float) -> str:
@@ -121,10 +135,7 @@ def test_speed_choose_own_round_trip():
     config = SectorXEnv.get_default_env_config()
     config.scenario_config["args"]["num_aircraft"] = 1
     config.action_config = {"simple_speed_increase": [10], "simple_speed_choose_own": True}
-    gym_env = SectorXEnv(config=config)
-    gym_env.reset()
-    while not gym_env.get_tracked_aircraft_data():
-        gym_env.step(0)
+    gym_env = _env_with_tracked_aircraft(config)
     action_parser = gym_env.get_action_parser()
     callsign = next(iter(gym_env.get_tracked_aircraft_data().keys()))
 
@@ -154,10 +165,7 @@ def test_speed_round_trip_fractional_cas(monkeypatch: pytest.MonkeyPatch, action
         "simple_speed_decrease": [10],
         "simple_speed_maintain_current": True,
     }
-    gym_env = SectorXEnv(config=config)
-    gym_env.reset()
-    while not gym_env.get_tracked_aircraft_data():
-        gym_env.step(0)
+    gym_env = _env_with_tracked_aircraft(config)
     action_parser = gym_env.get_action_parser()
     callsign = next(iter(gym_env.get_tracked_aircraft_data().keys()))
 

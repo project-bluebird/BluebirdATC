@@ -20,7 +20,7 @@ The action mapping differs slightly for the single (centralised) and multi-agent
 
 - `simple_heading_left`: A relative heading action (measured in degrees) that instructs an aircraft to turn left. It can be set to a list of integer values in multiples of 5 for an environment instance or a boolean value `True` to map to a default list `[10]` or `False` to disable the action.
 - `simple_heading_right`: A relative heading action (measured in degrees) that instructs an aircraft to turn right. It can be set to a list of integer values in multiples of 5 for an environment instance or a boolean value `True` to map to a default list `[10]` or `False` to disable the action.
-- `simple_heading_fly_parallel`: An absolute heading action (measured in degrees) that instructs an aircraft to fly parallel to a segment of its route. It can be set as a list of integers or a boolean. As a list of integers, it starts from 1 and increments by 1, with each index denoting a segment of the route, starting with the current segment. As a boolean, it is disabled when set to `False`. When set to `True`, it instructs the aircraft to fly parallel to the current route segment (defaults to list `[1]`). Activates or deactivates the action based on a boolean value.
+- `simple_heading_route_parallel`: An absolute heading action (measured in degrees) that instructs an aircraft to fly parallel to a segment of its route. It can be set as a list of integers or a boolean. As a list of integers, it starts from 1 and increments by 1, with each index denoting a segment of the route, starting with the current segment. As a boolean, it is disabled when set to `False`. When set to `True`, it instructs the aircraft to fly parallel to the current route segment (defaults to list `[1]`). Activates or deactivates the action based on a boolean value.
 - `simple_heading_maintain_current`: An action that instructs an aircraft to maintain its current heading.
 - `simple_route_direct`: An action that instructs an aircraft to fly on its defined route. It is useful when an aircraft has been instructed to fly on a heading that takes it off-route. It can be set as a list of integers or a boolean. As a list of integers, it starts from 1 and increments by 1, with each index denoting the forward fix to route direct to. As a boolean, it is disabled when set to `False`. When set to `True`, it instructs the aircraft to its next forward route fix and continue on-route (defaults to list `[1]`).
 
@@ -57,7 +57,7 @@ The actions specification below will define the action space for a gymnasium env
         "simple_heading_right": [
             10,
         ],
-        "simple_heading_fly_parallel": True,
+        "simple_heading_route_parallel": True,
         "simple_fl_descent": False,
         "simple_fl_climb": False,
         "simple_fl_intermediate": False,

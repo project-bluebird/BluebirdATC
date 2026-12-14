@@ -89,31 +89,32 @@ def validate_action_list(action_name: str, data_list: list[Number]) -> tuple[boo
     return True, None
 
 
-class ActionParser:
-    supported_actions: tuple[str, ...] = (
-        # noop
-        "action_noop",
-        # heading
-        "simple_heading_left",
-        "simple_heading_right",
-        "simple_heading_route_parallel",
-        "simple_heading_maintain_current",
-        # climb/descend
-        "simple_fl_climb",
-        "simple_fl_descent",
-        "simple_fl_intermediate",
-        "simple_fl_exit",
-        # speed
-        "simple_speed_increase",
-        "simple_speed_decrease",
-        "simple_speed_maintain_current",
-        "simple_speed_choose_own",
-        # route direct
-        "simple_route_direct",
-        # outcomm
-        "simple_outcomm",
-    )
+_SUPPORTED_ACTIONS: tuple[str, ...] = (
+    # noop
+    "action_noop",
+    # heading
+    "simple_heading_left",
+    "simple_heading_right",
+    "simple_heading_route_parallel",
+    "simple_heading_maintain_current",
+    # climb/descend
+    "simple_fl_climb",
+    "simple_fl_descent",
+    "simple_fl_intermediate",
+    "simple_fl_exit",
+    # speed
+    "simple_speed_increase",
+    "simple_speed_decrease",
+    "simple_speed_maintain_current",
+    "simple_speed_choose_own",
+    # route direct
+    "simple_route_direct",
+    # outcomm
+    "simple_outcomm",
+)
 
+
+class ActionParser:
     def __init__(
         self,
         action_config: ActionConfig,
@@ -126,10 +127,10 @@ class ActionParser:
         # define number of actions for a single aircraft
         num_actions = 0
 
-        unknown_actions = [name for name in action_config if name not in self.supported_actions]
+        unknown_actions = [name for name in action_config if name not in _SUPPORTED_ACTIONS]
         if unknown_actions:
             raise ValueError(
-                f"Unknown action(s) in action_config: {unknown_actions}. Supported actions: {self.supported_actions}"
+                f"Unknown action(s) in action_config: {unknown_actions}. Supported actions: {_SUPPORTED_ACTIONS}"
             )
 
         for action_name, param in action_config.items():
@@ -317,7 +318,7 @@ class ActionParser:
                 self.actions_outcomm.append(action_int)
 
             else:
-                raise ValueError(f"Invalid action '{action_str}'. Supported actions: \n{self.supported_actions}")
+                raise ValueError(f"Invalid action '{action_str}'. Supported actions: \n{_SUPPORTED_ACTIONS}")
 
     def get_num_actions_per_aircraft(self, exclude_noop_action: bool = True) -> int:
         if exclude_noop_action:
