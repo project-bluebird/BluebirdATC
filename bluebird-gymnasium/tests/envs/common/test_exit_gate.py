@@ -10,7 +10,6 @@ from bluebird_gymnasium.envs import ViewType
 from bluebird_gymnasium.envs.base import BaseEnv
 from bluebird_gymnasium.envs.sector_x import SectorXEnv
 from bluebird_gymnasium.envs.sector_xplus import SectorXPlusEnv
-from bluebird_gymnasium.rewards.climb_descent import _get_relevant_data
 from bluebird_gymnasium.utils.geo_utils import crossed_exit_window
 from bluebird_gymnasium.utils.types import PositionStatus
 
@@ -137,3 +136,51 @@ def test_aircraft_leaving_through_airway_side_is_out_sector() -> None:
 
     assert _run_until_archived(env, callsign) == PositionStatus.OUT_SECTOR
     assert np.isfinite(env.ac_archived[callsign].dist_away_from_incorrect_sector_exit)
+
+
+def _has_passed(boundary_fix: Pos2D, outbound: float, position: Pos2D) -> bool:
+    """Whether a position is beyond the boundary fix, in the outbound direction."""
+    diff = abs((boundary_fix.bearing_to(position) - outbound + 180.0) % 360.0 - 180.0)
+    return diff < 90.0
+
+
+def test_exit_reached_only_after_crossing_the_boundary() -> None:
+    """A route-following aircraft is IN_SECTOR until it has crossed its exit gate."""
+    env = _get_env_instance(SectorXPlusEnv, num_aircraft=1)
+    env.reset(seed=0)
+    callsign = next(iter(env.simulator_env.aircraft))
+    _step_until_in_sector(env, callsign)
+
+    places = env.simulator_env.airspace.fixes.places
+    route = env.simulator_env.aircraft[callsign].flight_plan.route.filed
+    boundary_fix, before = places[route[-2]], places[route[-3]]
+    outbound = before.bearing_to(boundary_fix)
+
+    for _ in range(300):
+        tracker = env.get_tracked_aircraft_data(callsign)
+        if tracker.pos_status == PositionStatus.EXIT_REACHED:
+            assert _has_passed(boundary_fix, outbound, tracker.position)
+            return
+        env.step(NOOP)
+    pytest.fail(f"{callsign} did not reach its exit within 300 steps.")
+
+
+def test_aircraft_turning_away_just_before_gate_is_out_sector() -> None:
+    """An aircraft that turns away just before its gate and leaves elsewhere is OUT_SECTOR."""
+    env = _get_env_instance(SectorXPlusEnv, num_aircraft=1)
+    env.reset(seed=0)
+    callsign = next(iter(env.simulator_env.aircraft))
+    _step_until_in_sector(env, callsign)
+
+    places = env.simulator_env.airspace.fixes.places
+    route = env.simulator_env.aircraft[callsign].flight_plan.route.filed
+    boundary_fix, before = places[route[-2]], places[route[-3]]
+    outbound = before.bearing_to(boundary_fix)
+    # 1.5 nm back from the boundary fix on the route, heading for the gate
+    _put_aircraft_on_heading(env, callsign, boundary_fix.forward(1.5, (outbound + 180.0) % 360), outbound)
+    env.step(NOOP)
+    assert not _has_passed(boundary_fix, outbound, env.simulator_env.aircraft[callsign].pos2d())
+
+    # turn parallel to the sector boundary, towards the side of the airway
+    env.simulator_env.aircraft[callsign].heading = (outbound + 90.0) % 360
+    assert _run_until_archived(env, callsign) == PositionStatus.OUT_SECTOR
