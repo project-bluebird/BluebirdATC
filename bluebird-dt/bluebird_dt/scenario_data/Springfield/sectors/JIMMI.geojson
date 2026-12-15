@@ -1,0 +1,53 @@
+{
+    "type": "FeatureCollection",
+    "crs": {
+        "type": "name",
+        "properties": {
+            "name": "urn:ogc:def:crs:OGC:1.3:CRS84"
+        }
+    },
+    "features": [
+        {
+            "type": "Feature",
+            "properties": {
+                "poly_id": "JIMMI AC FULL",
+                "sector": "JIMMI AC FULL",
+                "description": "The outside boundary of the JIMMI sector",
+                "airspace_id": "AC JIMMI",
+                "top": "FL660",
+                "base": "SFC"
+            },
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [
+                          -0.5493684588556454,52.28048027358321
+                        ],
+                        [
+                          -0.8584811015526104,52.27966367024635
+                        ],
+                        [
+                          -0.903287751221233,51.87139468597699
+                        ],
+                        [
+                          -1.9373082041221863,52.163360083018375
+                        ],
+                        [
+                          -2.5894185606011684,51.79333633782422
+                        ],
+                        [
+                          -0.9481201553132302,51.31527284703072
+                        ],
+                        [
+                          -1.023750069236376,50.648331093798475
+                        ],
+                        [
+                            -0.5857169069869939,50.658622648123654
+                        ]
+                    ]
+                ]
+            }
+        }
+    ]
+}
