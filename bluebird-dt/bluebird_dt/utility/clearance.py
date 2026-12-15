@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
 
 from bluebird_dt.core import (
     Action,
@@ -13,6 +12,7 @@ from bluebird_dt.core import (
 )
 from bluebird_dt.core.action import ActionValueType
 from bluebird_dt.logger import logger
+from bluebird_dt.utility.number import shortest_heading_direction
 
 phonetic = {
     "A": "alpha",
@@ -644,14 +644,6 @@ def beautify_callsign(callsign: str) -> str:
     return spell_phonetically(abbreviation)
 
 
-def which_way(current: float, cleared: float) -> Literal["left", "right"]:
-    left = ((current - cleared) + 360) % 360
-    right = ((cleared - current) + 360) % 360
-    if left < right:
-        return "left"
-    return "right"
-
-
 def text_phraseology(action: Action, environment: Environment) -> ClearanceAndResponse:
     """
     Generate clearance that would be issued for an action with matching response
@@ -964,7 +956,7 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
                 clearance_parts.extend(
                     [
                         "turn",
-                        which_way(aircraft.heading, value),
+                        shortest_heading_direction(aircraft.heading, value),
                         "heading",
                         spell_phonetically(new_heading[0]),
                         "hundred degrees",
@@ -974,7 +966,7 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
                 clearance_parts.extend(
                     [
                         "turn",
-                        which_way(aircraft.heading, value),
+                        shortest_heading_direction(aircraft.heading, value),
                         "heading",
                         spell_phonetically(new_heading),
                         "degrees",
@@ -984,7 +976,7 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
                 clearance_parts.extend(
                     [
                         "turn",
-                        which_way(aircraft.heading, value),
+                        shortest_heading_direction(aircraft.heading, value),
                         "heading",
                         spell_phonetically(new_heading),
                     ]

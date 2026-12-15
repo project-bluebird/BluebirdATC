@@ -3,7 +3,6 @@ from __future__ import annotations
 import copy
 from abc import ABC, abstractmethod
 from math import degrees, radians, tan
-from typing import Literal
 
 import numpy as np
 
@@ -317,10 +316,13 @@ class Predictor(ABC):
 
         ground_speed, ground_track_angle = ground_speed_from_tas(horizontal_speed_kts, aircraft.heading, wind_vector)
 
+        # The aircraft's position only changes at the end of this method, so build it once.
+        pos = aircraft.pos2d()
+
         # If route-following, check if we need to increment the next_fix_index.
         if aircraft.on_route:
             target_pos = self.get_target_pos(aircraft)
-            distance_to_fix = aircraft.pos2d().distance(target_pos)
+            distance_to_fix = pos.distance(target_pos)
 
             last_lateral_action_kind = (
                 None
@@ -329,9 +331,10 @@ class Predictor(ABC):
             )
 
             # if a route direct has been issued (which sets the turn radius to None, then recalculate the turn radius)
+            # from the turn the aircraft's ground track makes onto the bearing to the fix
             if last_lateral_action_kind == "route_direct_to" and aircraft.predictor_params.get("turn_radius") is None:
-                bearing_to_fix = aircraft.pos2d().bearing_to(target_pos)
-                turn_angle = aircraft.heading - bearing_to_fix
+                bearing_to_fix = pos.bearing_to(target_pos)
+                turn_angle = ground_track_angle - bearing_to_fix
                 _, turn_radius = self.distance_and_turn_radius_from_angle(aircraft, turn_angle, ground_speed)
                 aircraft.predictor_params["turn_radius"] = turn_radius
 
@@ -373,7 +376,7 @@ class Predictor(ABC):
                 None if wind_field is None else wind_field.get_wind_vector(aircraft.fl, aircraft.lat, aircraft.lon)
             )
             aircraft.heading_changing_to = heading_from_ground_track(
-                aircraft.pos2d().bearing_to(target_pos),
+                pos.bearing_to(target_pos),
                 horizontal_speed_kts,
                 wind_vector,
             )
@@ -400,33 +403,17 @@ class Predictor(ABC):
                 rate_of_turn = ground_speed / aircraft.predictor_params["turn_radius"]  # radians per hour
                 rate_of_turn = degrees(rate_of_turn) / 3600  # degrees per second
 
-            # None represents uninitialised
-            turn_direction: Literal["left", "right"] | None = None
-
-            # If aircraft is flying a heading
-            if (
-                aircraft.cleared_instructions.lateral_action is not None
-                and aircraft.cleared_instructions.lateral_action.kind == "change_heading_to_by_direction"
-                and aircraft.cleared_instructions.lateral_action.value[1] != "shortest"
-            ):
-                turn_direction = aircraft.cleared_instructions.lateral_action.value[1]
-
-            if turn_direction is None:
-                if (current_bearing > target_bearing and current_bearing - target_bearing <= 180) or (
-                    target_bearing > current_bearing and target_bearing - current_bearing > 180
-                ):
-                    turn_direction = "left"
-                else:
-                    turn_direction = "right"
+            turn_direction = aircraft.turn_direction()
 
             delta_phi = -1.0 * rate_of_turn * time_evolve if turn_direction == "left" else rate_of_turn * time_evolve
 
             new_bearing = (current_bearing + delta_phi) % 360
 
-            # del_phi_a is the change in bearing needed to reach the target bearing
-            del_phi_a = abs(target_bearing - current_bearing)
-            if del_phi_a > 180:
-                del_phi_a = 360 - del_phi_a
+            # del_phi_a is the change in bearing needed to reach the target bearing, turning in turn_direction
+            if turn_direction == "left":
+                del_phi_a = (current_bearing - target_bearing) % 360
+            else:
+                del_phi_a = (target_bearing - current_bearing) % 360
 
             # If we'll overshoot the target bearing, set heading directly from target bearing
             if abs(delta_phi) >= del_phi_a:
@@ -446,15 +433,16 @@ class Predictor(ABC):
         midpoint_heading = heading_from_ground_track(mid_point_bearing, horizontal_speed_kts, wind_vector)
         ground_speed, _ = ground_speed_from_tas(horizontal_speed_kts, midpoint_heading, wind_vector)
 
-        pos = aircraft.pos2d()
-
         # Update position of the aircraft using the midpoint bearing. This gives better
         # accuracy when aircraft is turning than using a simple forward extrapolation.
+        # Same as `pos.forward(delta_s, mid_point_bearing)`, without building a Pos2D
+        # for the result (float() matches the conversion Pos2D would apply). Unlike
+        # Pos2D, this skips the check that the latitude and longitude are in range.
         delta_s = ground_speed * (time_evolve / 3600.0)
-        new_pos = pos.forward(delta_s, mid_point_bearing)
+        lon, lat = Pos2D.geo_helper.forward(pos.lon, pos.lat, heading=mid_point_bearing, distance=delta_s)
 
-        aircraft.lat = new_pos.lat
-        aircraft.lon = new_pos.lon
+        aircraft.lat = float(lat)
+        aircraft.lon = float(lon)
 
     def update_position_without_turn_model(self, aircraft: Aircraft, time_evolve: float, wind_field: WindField | None):
         """
@@ -501,18 +489,22 @@ class Predictor(ABC):
         )
         ground_speed, ground_track_angle = ground_speed_from_tas(horizontal_speed_kts, aircraft.heading, wind_vector)
         distance_to_travel = ground_speed * (time_evolve / 3600.0)
-        new_pos = pos.forward(distance_to_travel, ground_track_angle)
+        lon, lat = Pos2D.geo_helper.forward(pos.lon, pos.lat, heading=ground_track_angle, distance=distance_to_travel)
 
-        aircraft.lat = new_pos.lat
-        aircraft.lon = new_pos.lon
+        aircraft.lat = float(lat)
+        aircraft.lon = float(lon)
 
         # if route following - update next_fix_index. If past the last fix,
         # set the aircraft to be not route following.
-        if aircraft.on_route and new_pos.distance(target_pos) <= self.fix_proximity_threshold:
-            aircraft.next_fix_index += 1
-            if aircraft.next_fix_index >= len(aircraft.flight_plan.route.current):
-                aircraft.next_fix_index = None
-                aircraft.on_route = False
+        if aircraft.on_route:
+            distance_to_fix = Pos2D.geo_helper.distance(
+                lat=aircraft.lat, lon=aircraft.lon, lat_origin=target_pos.lat, lon_origin=target_pos.lon
+            )
+            if distance_to_fix <= self.fix_proximity_threshold:
+                aircraft.next_fix_index += 1
+                if aircraft.next_fix_index >= len(aircraft.flight_plan.route.current):
+                    aircraft.next_fix_index = None
+                    aircraft.on_route = False
 
     def distance_before_fix_to_start_turn(self, aircraft: Aircraft, speed_kts: float) -> tuple[float, float]:
         """
