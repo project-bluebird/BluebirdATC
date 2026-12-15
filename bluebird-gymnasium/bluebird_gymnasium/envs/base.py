@@ -1261,8 +1261,6 @@ class BaseEnv(gym.Env):
         self.ac_tracker[callsign].selected_flight_level = get_aircraft_selected_flight_level(aircraft)
         self.ac_tracker[callsign].heading = aircraft.heading
         self.ac_tracker[callsign].selected_heading = get_aircraft_selected_heading(aircraft)
-        # keep last step's position (None on the first update): used to detect
-        # the aircraft crossing its sector exit window during this step.
         self.ac_tracker[callsign].previous_position = self.ac_tracker[callsign].position
         self.ac_tracker[callsign].position = aircraft.pos2d()
         self.ac_tracker[callsign].speed_tas = aircraft.speed_tas
@@ -2673,9 +2671,7 @@ class BaseEnv(gym.Env):
                 ac.pos2d(),
                 self.ac_tracker[callsign].sector_exit_window,
             ):
-                # the aircraft left the sector through its exit window during
-                # this step: a correct (lateral) sector exit.
-                # position status
+                # left the sector through its exit window: a correct exit.
                 position_status = PositionStatus.EXIT_REACHED
 
                 # incomm status
@@ -2694,8 +2690,7 @@ class BaseEnv(gym.Env):
                 incorrect_exit_position = prev_incorrect_exit_position
 
             elif prev_position_status == PositionStatus.IN_SECTOR:
-                # the aircraft left the sector, but not through its exit window.
-                # position status
+                # left the sector, but not through its exit window.
                 position_status = PositionStatus.OUT_SECTOR
 
                 # incomm status
@@ -2784,9 +2779,6 @@ class BaseEnv(gym.Env):
                 raise ValueError("Invalid condition reached.")
 
         else:  # `in_sector` is True
-            # note, a correct sector exit (EXIT_REACHED) is decided when the
-            # aircraft leaves the sector through its exit window (see the
-            # `in_sector is False` branch above), not while it is in the sector.
             if prev_position_status == PositionStatus.BEFORE_ENTRY:
                 # aircraft has just incommed, now that it's inside the sector.
                 # position status

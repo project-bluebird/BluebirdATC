@@ -64,9 +64,6 @@ def _get_relevant_data(
     simulator_env: SimulatorEnv,
     airspace_sector: str,
 ) -> tuple[float, float, Pos2D]:
-    # note, the exit position is the sector exit point (where the route
-    # crosses the sector boundary), so distances to exit are measured to the
-    # boundary.
     if ac_tracked_state is None:
         entry_fl = aircraft_entry_coordination(callsign, simulator_env, airspace_sector).fl
         exit_coord = aircraft_exit_coordination(callsign, simulator_env, airspace_sector)

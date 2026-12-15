@@ -776,12 +776,8 @@ def crossed_exit_window(
     current_position: Pos2D,
     exit_window: Line | NamedLine,
 ) -> bool:
-    """Check whether an aircraft crossed its exit window during a time step.
-
-    The exit window is a line on the sector boundary, centred on the point
-    where the aircraft's route leaves the sector. An aircraft exits the sector
-    correctly if its path over the step (from its previous position to its
-    current position) crosses that line. This is a lateral check only.
+    """Check whether an aircraft's path over a time step crosses its exit
+    window (lateral check only).
 
     Args:
         previous_position: the aircraft position at the previous time step.
