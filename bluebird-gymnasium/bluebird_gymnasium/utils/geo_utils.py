@@ -794,6 +794,50 @@ def crossed_exit_window(
     return ret == LineIntersection.EXIST
 
 
+def distance_to_line_segment(position: Pos2D, segment: Line) -> float:
+    """Shortest distance (nm) from a position to a line segment.
+
+    Uses a local flat-earth approximation, which is accurate at sector scales.
+
+    Args:
+        position: the position.
+        segment: the start and end positions of the segment.
+
+    Returns:
+        the distance from the position to the nearest point on the segment.
+    """
+    start, end = segment
+    start_to_pos = start.distance(position)
+    if start_to_pos == 0.0:
+        return 0.0
+    angle = np.radians(start.bearing_to(position) - start.bearing_to(end))
+    along = start_to_pos * np.cos(angle)
+    if along <= 0.0:
+        return start_to_pos
+    if along >= start.distance(end):
+        return end.distance(position)
+    return float(abs(start_to_pos * np.sin(angle)))
+
+
+def opposite_sides_of_line(position: Pos2D, reference: Pos2D, line: Line) -> bool:
+    """Check whether two positions are on opposite sides of an (infinite) line.
+
+    Args:
+        position: the position to check.
+        reference: the reference position.
+        line: two positions on the line.
+
+    Returns:
+        bool. `True` if `position` and `reference` are on opposite sides of
+        the line, `False` otherwise (including either being on the line).
+    """
+    start, end = line
+    line_bearing = start.bearing_to(end)
+    side_pos = np.sin(np.radians(start.bearing_to(position) - line_bearing))
+    side_ref = np.sin(np.radians(start.bearing_to(reference) - line_bearing))
+    return bool(side_pos * side_ref < 0.0)
+
+
 def nearest_360_boundary_position(aircraft: Aircraft, sector: Sector) -> tuple[Pos2D, float, float]:
     """Find the point on a sector boundary nearest to an aircraft.
 
