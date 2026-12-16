@@ -125,9 +125,9 @@ class ForwardFixesInfo:
 class ExitLeg(typing.NamedTuple):
     """The route leg that crosses the sector boundary through the exit window."""
 
-    start_pos: Pos2D
     start_track_dist: float  # track distance (nm) from the route start to the leg start
     start_to_window: float  # distance (nm) from the leg start to the exit window
+    inside_pos: Pos2D  # a point 1 nm back from the exit point along the leg (inside the window line)
 
 
 @dataclass

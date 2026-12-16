@@ -53,13 +53,14 @@ def test_opposite_sides_of_line() -> None:
 
 def test_route_exit_leg_exit_at_and_between_fixes() -> None:
     at_fix = route_exit_leg(PLACES["B"], _window(PLACES["B"]), ROUTE, AIRSPACE)
-    assert at_fix.start_pos == PLACES["A"]
+    assert at_fix.inside_pos.distance(PLACES["B"]) == pytest.approx(1.0, abs=0.01)
+    assert at_fix.inside_pos.lat < PLACES["B"].lat  # back along the leg, inside the window line
     assert at_fix.start_track_dist == pytest.approx(PLACES["S"].distance(PLACES["A"]), abs=0.01)
     assert at_fix.start_to_window == pytest.approx(PLACES["A"].distance(PLACES["B"]), abs=0.01)
 
     exit_pos = Pos2D(lat=0.3, lon=0.0)  # between B and C
     between = route_exit_leg(exit_pos, _window(exit_pos), ROUTE, AIRSPACE)
-    assert between.start_pos == PLACES["B"]
+    assert between.start_track_dist == pytest.approx(PLACES["S"].distance(PLACES["B"]), abs=0.01)
     assert between.start_to_window == pytest.approx(PLACES["B"].distance(exit_pos), abs=0.01)
 
 
@@ -112,3 +113,10 @@ def test_routed_directly_past_the_crossing_leg() -> None:
 def test_cached_and_computed_exit_leg_agree() -> None:
     position = _east(Pos2D(lat=-0.1, lon=0.0), 4.0)
     assert _distance(position, PLACES["B"]) == pytest.approx(_distance(position, PLACES["B"], cached=False))
+
+
+def test_exit_at_the_first_fix() -> None:
+    """S (exit) ----> A: no leg before the window, but past it is still 0."""
+    before = Pos2D(lat=-0.25, lon=0.0)
+    assert _distance(before, PLACES["S"]) == pytest.approx(before.distance(PLACES["S"]), abs=0.05)
+    assert _distance(Pos2D(lat=-0.1, lon=0.0), PLACES["S"]) == 0.0

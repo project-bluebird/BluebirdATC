@@ -656,8 +656,9 @@ def _exit_leg(exit_pos: Pos2D, exit_window: tuple[Pos2D, Pos2D], segments: list[
         if idx == len(segments) - 1 or start_track_dist + length >= exit_track_dist - 1e-6:
             break
         start_track_dist += length
-    start_pos = segments[idx][0]
-    return ExitLeg(start_pos, start_track_dist, distance_to_line_segment(start_pos, exit_window))
+    start, end = segments[idx]
+    inside_pos = exit_pos.forward(1.0, end.bearing_to(start))
+    return ExitLeg(start_track_dist, distance_to_line_segment(start, exit_window), inside_pos)
 
 
 def route_exit_leg(
@@ -682,8 +683,9 @@ def route_exit_leg(
             (see `distance_to_target_pos_along_route`).
 
     Returns:
-        the leg's start position, the track distance from the route start to
-        the leg start, and the leg start's distance to the exit window.
+        the track distance from the route start to the leg start, the leg
+        start's distance to the exit window, and a point just inside the
+        window line (1 nm back from the exit point along the leg).
     """
     return _exit_leg(exit_pos, exit_window, _route_lines(route, airspace, route_start_position))
 
@@ -732,7 +734,7 @@ def track_distance_to_exit_window(
     if track_dist < exit_leg.start_track_dist:
         return exit_leg.start_track_dist - track_dist + exit_leg.start_to_window
 
-    if opposite_sides_of_line(position, exit_leg.start_pos, exit_window):
+    if opposite_sides_of_line(position, exit_leg.inside_pos, exit_window):
         return 0.0
     return distance_to_line_segment(position, exit_window)
 

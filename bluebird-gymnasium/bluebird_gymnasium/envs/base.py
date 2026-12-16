@@ -3241,7 +3241,7 @@ class BaseEnv(gym.Env):
             elif k == "sector_exit_window":
                 ret["tracked_state"][k] = [pos.__str__() for pos in v]
             elif k == "sector_exit_leg" and v is not None:
-                ret["tracked_state"][k] = {**v._asdict(), "start_pos": v.start_pos.__str__()}
+                ret["tracked_state"][k] = {**v._asdict(), "inside_pos": v.inside_pos.__str__()}
             elif k == "future_trajectory":
                 # ret["tracked_state"][k] = [pos4d.__str__() for pos4d in v]
                 # skip it for now. # NOTE
