@@ -2,19 +2,25 @@ import numpy as np
 import pytest
 
 from bluebird_gymnasium.envs import ViewType
-from bluebird_gymnasium.envs.springfield import SpringfieldEnv
+from bluebird_gymnasium.envs.springfield import SimpleSpringfieldEnv, SpringfieldEnv
 from bluebird_gymnasium.utils.types import ACPositionInfo, PositionStatus
 
 VIEW_TYPES = list(ViewType)
+ENV_CLASSES = [SpringfieldEnv, SimpleSpringfieldEnv]
 
 
-def _get_env_instance(view_type: ViewType = ViewType.CENTRALIZED) -> SpringfieldEnv:
-    config = SpringfieldEnv.get_default_env_config(view_type)
-    return SpringfieldEnv(config=config)
+def _get_env_instance(
+    view_type: ViewType = ViewType.CENTRALIZED, env_cls: type[SpringfieldEnv] = SimpleSpringfieldEnv
+) -> SpringfieldEnv:
+    # Tests that need traffic to enter the controlled sector default to SimpleSpringfieldEnv:
+    # BaseEnv does not yet handle aircraft in "background" when the airspace has several sectors.
+    config = env_cls.get_default_env_config(view_type)
+    return env_cls(config=config)
 
 
+@pytest.mark.parametrize("env_cls", ENV_CLASSES)
 @pytest.mark.parametrize("view_type", VIEW_TYPES)
-def test_init_exceptions(view_type: ViewType):
+def test_init_exceptions(view_type: ViewType, env_cls: type[SpringfieldEnv]):
     """Test initialisation of the gym environment.
 
     Args:
@@ -22,11 +28,12 @@ def test_init_exceptions(view_type: ViewType):
             or DECENTRALIZED (multi agent) representations.
     """
 
-    _get_env_instance(view_type)
+    _get_env_instance(view_type, env_cls)
 
 
+@pytest.mark.parametrize("env_cls", ENV_CLASSES)
 @pytest.mark.parametrize("view_type", VIEW_TYPES)
-def test_reset(view_type: ViewType):
+def test_reset(view_type: ViewType, env_cls: type[SpringfieldEnv]):
     """Test reset of the gym environment.
 
     Args:
@@ -34,7 +41,7 @@ def test_reset(view_type: ViewType):
             or DECENTRALIZED (multi agent) representations.
     """
 
-    gym_env = _get_env_instance(view_type)
+    gym_env = _get_env_instance(view_type, env_cls)
     obs, info = gym_env.reset()
 
     if view_type == ViewType.CENTRALIZED:
@@ -49,8 +56,9 @@ def test_reset(view_type: ViewType):
             assert obs[callsign].shape == gym_env.observation_space.shape
 
 
+@pytest.mark.parametrize("env_cls", ENV_CLASSES)
 @pytest.mark.parametrize("view_type", VIEW_TYPES)
-def test_step(view_type: ViewType):
+def test_step(view_type: ViewType, env_cls: type[SpringfieldEnv]):
     """Test a forward step (given an action) in the gym environment.
 
     Args:
@@ -58,7 +66,7 @@ def test_step(view_type: ViewType):
             or DECENTRALIZED (multi agent) representations.
     """
 
-    gym_env = _get_env_instance(view_type)
+    gym_env = _get_env_instance(view_type, env_cls)
     obs, info = gym_env.reset()
     timestep_before = gym_env.timestep
 

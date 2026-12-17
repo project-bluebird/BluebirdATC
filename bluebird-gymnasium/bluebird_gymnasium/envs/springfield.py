@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import datetime as dt
-import string
 import typing
 
 from bluebird_dt.predictor import LinearPredictor
 
 # simulator package
-from bluebird_dt.scenario_manager.springfield import SpringfieldScenarioManager
+from bluebird_dt.scenario_manager.springfield import SimpleSpringfieldScenarioManager, SpringfieldScenarioManager
 
 # simulator gymnasium wrapper
 from bluebird_gymnasium.envs import CentralizedSampler, EnvConfig, ViewType
@@ -48,6 +47,9 @@ class SpringfieldEnv(BaseEnv):
             environment and the underlying simulator.
     """
 
+    # the scenario manager (and hence airspace and scenario data) this env runs on
+    scenario_manager_cls: typing.ClassVar[type[SpringfieldScenarioManager]] = SpringfieldScenarioManager
+
     def __init__(
         self,
         render_mode: str | None = None,
@@ -69,7 +71,7 @@ class SpringfieldEnv(BaseEnv):
             self.exit_window_width = exit_window_width
 
         ####### airspace
-        sim = SpringfieldScenarioManager.setup(
+        sim = self.scenario_manager_cls.setup(
             scenario_name=self.config.scenario_config["scenario"],
             use_wind=self.config.scenario_config["use_wind"],
             use_forecast=self.config.scenario_config["use_forecast"],
@@ -100,7 +102,7 @@ class SpringfieldEnv(BaseEnv):
 
     def _generate_scenario(self) -> Simulator:
         # set up simulation log name
-        category = string.capwords(SPRINGFIELD_SECTOR_NAME)
+        category = self.scenario_manager_cls.category
         scenario = self.config.scenario_config["scenario"]
         timestamp = dt.datetime.now().strftime("%Y_%m_%d__%H_%M_%S")
 
@@ -156,7 +158,7 @@ class SpringfieldEnv(BaseEnv):
         lateral_separation = 5.0  # nautical miles
 
         # note order: lon, lat
-        origin = SpringfieldScenarioManager.projection_centre
+        origin = cls.scenario_manager_cls.projection_centre
         # now reverse it to lat, lon
         origin = (origin[1], origin[0])
 
@@ -255,6 +257,16 @@ class SpringfieldEnv(BaseEnv):
         }
 
         return EnvConfig(**config_dict)
+
+
+class SimpleSpringfieldEnv(SpringfieldEnv):
+    """gymnasium environment for the simplified Springfield airspace: a single
+    SPRINGFIELD sector surrounded by background.
+
+    Identical to :class:`SpringfieldEnv` except for the airspace and scenario data.
+    """
+
+    scenario_manager_cls: typing.ClassVar[type[SpringfieldScenarioManager]] = SimpleSpringfieldScenarioManager
 
 
 if __name__ == "__main__":
