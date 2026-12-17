@@ -14,6 +14,7 @@ from bluebird_gymnasium.actions import (
     NUM_NOOP_ACTIONS,
     registry_actions,
 )
+from bluebird_gymnasium.utils.geo_utils import angle_diff, left_right_check
 from bluebird_gymnasium.utils.simulator_utils import get_aircraft_selected_cas
 
 if typing.TYPE_CHECKING:
@@ -88,31 +89,32 @@ def validate_action_list(action_name: str, data_list: list[Number]) -> tuple[boo
     return True, None
 
 
-class ActionParser:
-    supported_actions: tuple[str, ...] = (
-        # noop
-        "action_noop",
-        # heading
-        "simple_heading_left",
-        "simple_heading_right",
-        "simple_heading_route_parallel",
-        "simple_heading_maintain_current",
-        # climb/descend
-        "simple_fl_climb",
-        "simple_fl_descent",
-        "simple_fl_intermediate",
-        "simple_fl_exit",
-        # speed
-        "simple_speed_increase",
-        "simple_speed_decrease",
-        "simple_speed_maintain_current",
-        "simple_speed_choose_own",
-        # route direct
-        "simple_route_direct",
-        # outcomm
-        "simple_outcomm",
-    )
+_SUPPORTED_ACTIONS: tuple[str, ...] = (
+    # noop
+    "action_noop",
+    # heading
+    "simple_heading_left",
+    "simple_heading_right",
+    "simple_heading_route_parallel",
+    "simple_heading_maintain_current",
+    # climb/descend
+    "simple_fl_climb",
+    "simple_fl_descent",
+    "simple_fl_intermediate",
+    "simple_fl_exit",
+    # speed
+    "simple_speed_increase",
+    "simple_speed_decrease",
+    "simple_speed_maintain_current",
+    "simple_speed_choose_own",
+    # route direct
+    "simple_route_direct",
+    # outcomm
+    "simple_outcomm",
+)
 
+
+class ActionParser:
     def __init__(
         self,
         action_config: ActionConfig,
@@ -124,6 +126,12 @@ class ActionParser:
 
         # define number of actions for a single aircraft
         num_actions = 0
+
+        unknown_actions = [name for name in action_config if name not in _SUPPORTED_ACTIONS]
+        if unknown_actions:
+            raise ValueError(
+                f"Unknown action(s) in action_config: {unknown_actions}. Supported actions: {_SUPPORTED_ACTIONS}"
+            )
 
         for action_name, param in action_config.items():
             if isinstance(param, list):
@@ -310,7 +318,7 @@ class ActionParser:
                 self.actions_outcomm.append(action_int)
 
             else:
-                raise ValueError(f"Invalid action '{action_str}'. Supported actions: \n{self.supported_actions}")
+                raise ValueError(f"Invalid action '{action_str}'. Supported actions: \n{_SUPPORTED_ACTIONS}")
 
     def get_num_actions_per_aircraft(self, exclude_noop_action: bool = True) -> int:
         if exclude_noop_action:
@@ -618,7 +626,15 @@ class ActionParser:
                 if curr_selected_heading != action_st.value:
                     raise ValueError("Inconsistent data: selected heading")
 
-                heading_diff = curr_selected_heading - tracked_data_p.selected_heading
+                if tracked_data_p is None or tracked_data_p.selected_heading is None:
+                    raise ValueError(
+                        f"Could not parse heading action {action_st}: "
+                        "no selected heading for the aircraft from the previous step."
+                    )
+                prev_selected_heading = tracked_data_p.selected_heading
+                heading_diff = angle_diff(prev_selected_heading, curr_selected_heading) * left_right_check(
+                    prev_selected_heading, curr_selected_heading
+                )
                 heading_diff = int(round(heading_diff, 0))
 
             ####### first, check if action is a relative turn action
@@ -688,7 +704,7 @@ class ActionParser:
 
                 found_idx = None
                 for idx, angle in enumerate(angles):
-                    diff = abs(curr_selected_heading - angle)
+                    diff = angle_diff(curr_selected_heading, angle)
                     if diff == 0 or diff <= RP_THRESH:
                         found_idx = idx
                         break
@@ -700,7 +716,7 @@ class ActionParser:
 
                 ####### not a relative nor route parallel action. raise error.
                 else:
-                    prev_selected_heading = tracked_data_p.selected_heading
+                    prev_selected_heading = getattr(tracked_data_p, "selected_heading", None)
                     raise ValueError(
                         f"Could not parse heading action {action_st}.\n"
                         "It did not fit into any of the configured relative "
@@ -785,36 +801,39 @@ class ActionParser:
             _action = _actions[0]
 
         elif action_st.kind == "change_cas_to":
-            # get selected cas
-            selected_cas = get_aircraft_selected_cas(aircraft)
+            # get selected cas, rounded as in the speed actions
+            selected_cas = round(get_aircraft_selected_cas(aircraft))
 
             relative_cas_speed = float(action_st.value - selected_cas)
 
-            if action_st.value is None:
-                # fly own speed action
-                pass
-
-            elif relative_cas_speed > 0.0:
-                # increase speed action
-                _int_actions = self.get_speed_increase_actions()
-                _actions = {_int_action: self._action_formatter_map[_int_action] for _int_action in _int_actions}
-                _actions = list(_actions.items())
-                relative_cas_speeds = [float(x[1].split("__")[1]) for x in _actions]
-
-            elif relative_cas_speed == 0.0:
+            if relative_cas_speed == 0.0:
                 # maintain current speed action
-                raise NotImplementedError
+                _int_actions = self.get_speed_maintain_current_actions()
+                _action = (_int_actions[0], self._action_formatter_map[_int_actions[0]]) if _int_actions else None
 
             else:
-                # decrease current speed action
-                _int_actions = self.get_speed_decrease_actions()
-                _actions = {_int_action: self._action_formatter_map[_int_action] for _int_action in _int_actions}
-                _actions = list(_actions.items())
-                relative_cas_speeds = [-float(x[1].split("__")[1]) for x in _actions]  # make value negative.
+                if relative_cas_speed > 0.0:
+                    # increase speed action
+                    _int_actions = self.get_speed_increase_actions()
+                    _actions = {_int_action: self._action_formatter_map[_int_action] for _int_action in _int_actions}
+                    _actions = list(_actions.items())
+                    relative_cas_speeds = [float(x[1].split("__")[1]) for x in _actions]
 
-            assert relative_cas_speed in relative_cas_speeds
-            _idx = relative_cas_speeds.index(relative_cas_speed)
-            _action = _actions[_idx]
+                else:
+                    # decrease current speed action
+                    _int_actions = self.get_speed_decrease_actions()
+                    _actions = {_int_action: self._action_formatter_map[_int_action] for _int_action in _int_actions}
+                    _actions = list(_actions.items())
+                    relative_cas_speeds = [-float(x[1].split("__")[1]) for x in _actions]  # make value negative.
+
+                assert relative_cas_speed in relative_cas_speeds
+                _idx = relative_cas_speeds.index(relative_cas_speed)
+                _action = _actions[_idx]
+
+        elif action_st.kind == "using_speed_limit" and action_st.value is False:
+            # choose own speed action (no ATC speed restriction)
+            _int_actions = self.get_speed_choose_actions()
+            _action = (_int_actions[0], self._action_formatter_map[_int_actions[0]]) if _int_actions else None
 
         elif action_st.kind == "route_direct_to":
             forward_fixes_info = gym_env.get_forward_fixes_info()
