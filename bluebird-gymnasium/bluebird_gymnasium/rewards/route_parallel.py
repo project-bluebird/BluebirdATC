@@ -4,6 +4,7 @@ import typing
 
 import numpy as np
 
+from bluebird_gymnasium.utils.geo_utils import angle_diff
 from bluebird_gymnasium.utils.simulator_utils import prev_next_fixes_positions
 
 if typing.TYPE_CHECKING:
@@ -54,7 +55,7 @@ def route_parallel_const(gym_env: BaseEnv, callsign: str, action: int, **kwargs)
         # use the heading as the selected heading
         selected_heading = aircraft.heading
 
-    diff = abs(bearing_pf_nf - selected_heading)
+    diff = angle_diff(bearing_pf_nf, selected_heading)
     # apply threshold: if diff < epsilon, clip it to zero
     if diff < EPSILON:
         return 0.0
@@ -103,7 +104,7 @@ def route_parallel_linear(gym_env: BaseEnv, callsign: str, action: int, **kwargs
         # use the heading as the selected heading
         selected_heading = aircraft.heading
 
-    diff = abs(bearing_pf_nf - selected_heading)
+    diff = angle_diff(bearing_pf_nf, selected_heading)
     # apply threshold: if diff < epsilon, clip it to zero
     diff = max((diff - EPSILON), 0)
     return -1.0 * diff
@@ -151,7 +152,7 @@ def route_parallel_quad(gym_env: BaseEnv, callsign: str, action: int, **kwargs) 
         # use the heading as the selected heading
         selected_heading = aircraft.heading
 
-    diff = abs(bearing_pf_nf - selected_heading)
+    diff = angle_diff(bearing_pf_nf, selected_heading)
     # apply threshold: if diff < epsilon, clip it to zero
     diff = max((diff - EPSILON), 0)
     return -1.0 * diff**2
@@ -199,7 +200,7 @@ def route_parallel_exp(gym_env: BaseEnv, callsign: str, action: int, **kwargs) -
         # use the heading as the selected heading
         selected_heading = aircraft.heading
 
-    diff = abs(bearing_pf_nf - selected_heading)
+    diff = angle_diff(bearing_pf_nf, selected_heading)
     # apply threshold: if diff < epsilon, clip it to zero
     diff = max((diff - EPSILON), 0)
     return float(np.exp(-1.0 * diff))
