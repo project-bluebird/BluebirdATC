@@ -776,6 +776,29 @@ def at_exit_window(
     )
 
 
+def crossed_exit_window(
+    previous_position: Pos2D | None,
+    current_position: Pos2D,
+    exit_window: Line | NamedLine,
+) -> bool:
+    """Check whether an aircraft's path over a time step crosses its exit
+    window (lateral check only).
+
+    Args:
+        previous_position: the aircraft position at the previous time step.
+            `None` if there is no previous position (e.g., just spawned).
+        current_position: the aircraft position at the current time step.
+        exit_window: the start and end positions of the exit window line.
+
+    Returns:
+        bool. `True` if the path crosses the exit window, `False` otherwise.
+    """
+    if previous_position is None:
+        return False
+    ret, _ = line_intersection((previous_position, current_position), exit_window)
+    return ret == LineIntersection.EXIST
+
+
 def nearest_360_boundary_position(aircraft: Aircraft, sector: Sector) -> tuple[Pos2D, float, float]:
     """Find the point on a sector boundary nearest to an aircraft.
 
