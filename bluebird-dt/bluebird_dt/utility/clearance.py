@@ -12,7 +12,9 @@ from bluebird_dt.core import (
 )
 from bluebird_dt.core.action import ActionValueType
 from bluebird_dt.logger import logger
-from bluebird_dt.utility.number import shortest_heading_direction
+from bluebird_dt.utility.constants import QNE
+from bluebird_dt.utility.convert import indicated_altitude_to_pressure_altitude
+from bluebird_dt.utility.number import round_nearest, shortest_heading_direction
 
 phonetic = {
     "A": "alpha",
@@ -638,6 +640,24 @@ def squawk_phraseology(code: int) -> str:
     return spell_phonetically(value_string) + suffix
 
 
+def altitude_phraseology(altitude_ft: int) -> str:
+    """
+    Read out an altitude in feet following CAP 413, e.g. 3500 -> "tree thousand five hundred",
+    11000 -> "wun wun thousand". The altitude is rounded to the nearest 500 feet.
+    """
+    altitude = int(round_nearest(altitude_ft, 500))
+    thousands, hundreds = divmod(altitude, 1000)
+    hundreds //= 100
+
+    parts: list[str] = []
+    if thousands:
+        parts.append(f"{spell_phonetically(str(thousands))} thousand")
+    if hundreds:
+        parts.append(f"{spell_phonetically(str(hundreds))} hundred")
+
+    return " ".join(parts) if parts else spell_phonetically("0")
+
+
 def beautify_callsign(callsign: str) -> str:
     """
     Abbreviates or reads out callsign
@@ -740,7 +760,7 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
 
     match action_kind:
         # vertical actions: "change_flight_level_to", "change_flight_level_by", "change_vertical_speed_to",
-        #                   "descend_when_ready,level_by_fix", "descend_now,level_by_fix"
+        #                   "descend_when_ready,level_by_fix", "descend_now,level_by_fix", "change_altitude_to"
         case "change_flight_level_to":
             assert isinstance(value, int)
             # Only for text clearance, (not phonetic clearance)
@@ -781,6 +801,12 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
                     str(int(value[0])),
                 ]
             )
+
+        case "change_altitude_to":
+            assert isinstance(value, int)
+            # Altitude is in feet, aircraft.fl is in flight levels (hundreds of feet)
+            direction = "climb" if indicated_altitude_to_pressure_altitude(value, QNE) > fl else "descend"
+            clearance_parts.extend([direction, "to altitude", f"{int(round_nearest(value, 500))} feet"])
 
         # lateral actions: "route_direct_to", "change_heading_to", "change_heading_by", "maintain_current_heading",
         #                  "change_cas_to", "change_mach_to"
@@ -902,6 +928,19 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
                     flight_level_phraseology(value[0]),
                     level_by,
                     fix,
+                ]
+            )
+
+        case "change_altitude_to":
+            assert isinstance(value, int)
+            # Altitude is in feet, aircraft.fl is in flight levels (hundreds of feet)
+            direction = "climb" if indicated_altitude_to_pressure_altitude(value, QNE) > fl else DESCEND_PHRASEOLOGY
+            clearance_parts.extend(
+                [
+                    direction,
+                    "to altitude",
+                    altitude_phraseology(int(value)),
+                    "feet",
                 ]
             )
 
