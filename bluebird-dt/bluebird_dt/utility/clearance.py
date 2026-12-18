@@ -610,6 +610,33 @@ def flight_level_phraseology(flight_level: int) -> str:
     return spell_phonetically(value_string)
 
 
+def heading_phraseology(heading: float) -> str:
+    """
+    Read out a heading digit by digit: CAP 413 never uses "hundred" for headings
+    """
+    # Values come from HMI as floats - change to int before formatting. A heading of 000 is read as 360.
+    value_string = f"{int(heading) % 360:03d}"
+    if value_string == "000":
+        value_string = "360"
+
+    suffix = " degrees" if value_string[-1] == "0" else ""
+
+    return spell_phonetically(value_string) + suffix
+
+
+def squawk_phraseology(code: int) -> str:
+    """
+    Read out a transponder code: whole thousands as "(number) thousand", as in CAP 413, otherwise digit by digit
+    """
+    value_string = f"{code:04d}"
+    suffix = ""
+
+    if value_string[0] != "0" and value_string[1:] == "000":
+        value_string, suffix = value_string[0], " thousand"
+
+    return spell_phonetically(value_string) + suffix
+
+
 def beautify_callsign(callsign: str) -> str:
     """
     Abbreviates or reads out callsign
@@ -724,9 +751,9 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
         case "descend_when_ready,level_by_fix":
             assert isinstance(value, tuple)
             if aircraft.on_route:
-                clearance_parts.extend(["when ready descend flight level", str(value[0]), "level by", value[1]])
+                clearance_parts.extend(["when ready descend flight level", str(int(value[0])), "level by", value[1]])
             else:
-                clearance_parts.extend(["when ready descend flight level", str(value[0]), "level abeam", value[1]])
+                clearance_parts.extend(["when ready descend flight level", str(int(value[0])), "level abeam", value[1]])
 
         case "expect_level_by_fix,descend":
             assert isinstance(value, tuple)
@@ -738,7 +765,7 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
                     on_route,
                     value[1],
                     "descend now flight level",
-                    str(value[0]),
+                    str(int(value[0])),
                 ]
             )
 
@@ -752,16 +779,16 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
                     on_route,
                     value[1],
                     "climb now flight level",
-                    str(value[0]),
+                    str(int(value[0])),
                 ]
             )
 
         case "descend_now,level_by_fix":
             assert isinstance(value, tuple)
             if aircraft.on_route:
-                clearance_parts.extend(["descend flight level", str(value[0]), "level by", value[1]])
+                clearance_parts.extend(["descend flight level", str(int(value[0])), "level by", value[1]])
             else:
-                clearance_parts.extend(["descend flight level", str(value[0]), "level abeam", value[1]])
+                clearance_parts.extend(["descend flight level", str(int(value[0])), "level abeam", value[1]])
 
         # lateral actions: "route_direct_to", "change_heading_to", "change_heading_by", "maintain_current_heading",
         #                  "change_cas_to", "change_mach_to"
@@ -946,41 +973,9 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
         # lateral actions: "route_direct_to", "change_heading_to", "change_heading_by", "maintain_current_heading",
         #                  "change_cas_to", "change_mach_to"
         case "change_heading_to":
-            # Values come from HMI as floats - change to int before formatting
-            new_heading = f"{int(value):03d}"
-            # ensure the new_heading is in the range [005,360]
-            if new_heading == "000":
-                new_heading = "360"
-
-            if new_heading[-2:] == "00":
-                clearance_parts.extend(
-                    [
-                        "turn",
-                        shortest_heading_direction(aircraft.heading, value),
-                        "heading",
-                        spell_phonetically(new_heading[0]),
-                        "hundred degrees",
-                    ]
-                )
-            elif new_heading[-1] == "0":
-                clearance_parts.extend(
-                    [
-                        "turn",
-                        shortest_heading_direction(aircraft.heading, value),
-                        "heading",
-                        spell_phonetically(new_heading),
-                        "degrees",
-                    ]
-                )
-            else:
-                clearance_parts.extend(
-                    [
-                        "turn",
-                        shortest_heading_direction(aircraft.heading, value),
-                        "heading",
-                        spell_phonetically(new_heading),
-                    ]
-                )
+            clearance_parts.extend(
+                ["turn", shortest_heading_direction(aircraft.heading, value), "heading", heading_phraseology(value)]
+            )
 
         case "maintain_current_heading":
             clearance_parts.append("continue present heading")
@@ -1025,10 +1020,12 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
             )
 
         case "change_heading_to_by_direction":
-            return ClearanceAndResponse(
-                clearance=f"{callsign}, turn {action.value[1]} heading {action.value[0]}",
-                pilot_response=f"Turning {action.value[1]} heading {action.value[0]}, {callsign}",
-            )
+            assert isinstance(value, tuple)
+            heading, turn_direction = value[0], value[1]
+            if turn_direction == "shortest":
+                turn_direction = shortest_heading_direction(aircraft.heading, heading)
+            clearance_parts.extend(["turn", turn_direction, "heading", heading_phraseology(heading)])
+
         # outcomm action: "outcomm"
         case "outcomm":
             next_sector = environment.next_sector_of_aircraft(callsign)
@@ -1088,6 +1085,21 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
                     cleared_phraseology,
                 ]
             )
+
+        case "set_squawk":
+            assert isinstance(value, int)
+            # CAP 413 read-back is the code and callsign only
+            code = squawk_phraseology(value)
+            return ClearanceAndResponse(
+                clearance=f"{beautify_callsign(callsign)} squawk {code}",
+                pilot_response=f"{code} {beautify_callsign(callsign)}",
+            )
+
+        case "squawk_ident":
+            clearance_parts.append("squawk ident")
+
+        case "message":
+            return ClearanceAndResponse(clearance=str(value), pilot_response="")
 
         # other actions not yet modelled. in theory, this should never be hit if the case statements above capture all
         # possible valid actions because the Action() class should prevent invalid actions from being created
