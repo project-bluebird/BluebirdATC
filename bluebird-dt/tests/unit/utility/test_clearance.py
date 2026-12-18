@@ -198,10 +198,10 @@ def test_change_vertical_speed_climbing_clearance(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR0 rate of climb 120 feet per minute",
-            "rate of climb 120 feet per minute AIR0",
-            "alpha india romeo zero rate of climb 120 feet per minute",
-            "rate of climb 120 feet per minute alpha india romeo zero",
+            "AIR0 climb at 120 feet per minute",
+            "climb at 120 feet per minute AIR0",
+            "alpha india romeo zero climb at wun too zero feet per minute",
+            "climb at wun too zero feet per minute alpha india romeo zero",
             env,
             )
 
@@ -211,10 +211,23 @@ def test_change_vertical_speed_descending_clearance(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR1 rate of descent 130 feet per minute",
-            "rate of descent 130 feet per minute AIR1",
-            "alpha india romeo wun rate of dee send 130 feet per minute",
-            "rate of dee send 130 feet per minute alpha india romeo wun",
+            "AIR1 descend at 130 feet per minute",
+            "descend at 130 feet per minute AIR1",
+            "alpha india romeo wun dee send at wun tree zero feet per minute",
+            "dee send at wun tree zero feet per minute alpha india romeo wun",
+            env,
+            )
+
+def test_change_vertical_speed_negative_clearance(env: Environment):
+    action = Action("AIR1", "change_vertical_speed_to", -1500)
+    assert env.aircraft["AIR1"].cleared_fl < env.aircraft["AIR1"].fl
+
+    assert_action_voice_and_text(
+            action,
+            "AIR1 descend at 1500 feet per minute",
+            "descend at 1500 feet per minute AIR1",
+            "alpha india romeo wun dee send at wun five zero zero feet per minute",
+            "dee send at wun five zero zero feet per minute alpha india romeo wun",
             env,
             )
 
@@ -343,10 +356,10 @@ def test_route_direct_multi_waypoint_clearance(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR0 route direct [ALPHA, London]",
-            "route direct [ALPHA, London] AIR0",
-            "alpha india romeo zero route direct [ALPHA, London]",
-            "route direct [ALPHA, London] alpha india romeo zero",
+            "AIR0 route direct ALPHA, London",
+            "route direct ALPHA, London AIR0",
+            "alpha india romeo zero route direct ALPHA, London",
+            "route direct ALPHA, London alpha india romeo zero",
             env,
             )
 
@@ -379,10 +392,10 @@ def test_descend_now_level_by_fix(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR0 descend flight level 150 level by OCK",
-            "descend flight level 150 level by OCK AIR0",
-            "alpha india romeo zero dee send flight level wun five zero level by OCK",
-            "dee send flight level wun five zero level by OCK alpha india romeo zero",
+            "AIR0 descend flight level 150 level by Ockham",
+            "descend flight level 150 level by Ockham AIR0",
+            "alpha india romeo zero dee send flight level wun five zero level by Ockham",
+            "dee send flight level wun five zero level by Ockham alpha india romeo zero",
             env,
             )
 
@@ -391,10 +404,10 @@ def test_descend_when_ready_level_by_fix(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR0 when ready descend flight level 100 level by OCK",
-            "when ready descend flight level 100 level by OCK AIR0",
-            "alpha india romeo zero when ready dee send flight level wun hundred level by OCK",
-            "when ready dee send flight level wun hundred level by OCK alpha india romeo zero",
+            "AIR0 when ready descend flight level 100 level by Ockham",
+            "when ready descend flight level 100 level by Ockham AIR0",
+            "alpha india romeo zero when ready dee send flight level wun hundred level by Ockham",
+            "when ready dee send flight level wun hundred level by Ockham alpha india romeo zero",
             env,
             )
 
@@ -405,10 +418,10 @@ def test_expect_level_by_fix_climb_now(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR0 expect flight level 330 level by OCK climb now flight level 300",
-            "expect flight level 330 level by OCK climb now flight level 300 AIR0",
-            "alpha india romeo zero expect flight level tree tree zero level by OCK climb now flight level tree hundred",
-            "expect flight level tree tree zero level by OCK climb now flight level tree hundred alpha india romeo zero",
+            "AIR0 expect flight level 330 level by Ockham climb now flight level 300",
+            "expect flight level 330 level by Ockham climb now flight level 300 AIR0",
+            "alpha india romeo zero expect flight level tree tree zero level by Ockham climb now flight level tree hundred",
+            "expect flight level tree tree zero level by Ockham climb now flight level tree hundred alpha india romeo zero",
             env,
             )
 
@@ -421,10 +434,10 @@ def test_expect_level_abeam_fix_climb_now(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR0 expect flight level 330 level abeam OCK climb now flight level 300",
-            "expect flight level 330 level abeam OCK climb now flight level 300 AIR0",
-            "alpha india romeo zero expect flight level tree tree zero level abeam OCK climb now flight level tree hundred",
-            "expect flight level tree tree zero level abeam OCK climb now flight level tree hundred alpha india romeo zero",
+            "AIR0 expect flight level 330 level abeam Ockham climb now flight level 300",
+            "expect flight level 330 level abeam Ockham climb now flight level 300 AIR0",
+            "alpha india romeo zero expect flight level tree tree zero level abeam Ockham climb now flight level tree hundred",
+            "expect flight level tree tree zero level abeam Ockham climb now flight level tree hundred alpha india romeo zero",
             env,
             )
 
@@ -433,10 +446,10 @@ def test_expect_level_by_fix_descend_now(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR0 expect flight level 100 level by OCK descend now flight level 150",
-            "expect flight level 100 level by OCK descend now flight level 150 AIR0",
-            "alpha india romeo zero expect flight level wun hundred level by OCK dee send now flight level wun five zero",
-            "expect flight level wun hundred level by OCK dee send now flight level wun five zero alpha india romeo zero",
+            "AIR0 expect flight level 100 level by Ockham descend now flight level 150",
+            "expect flight level 100 level by Ockham descend now flight level 150 AIR0",
+            "alpha india romeo zero expect flight level wun hundred level by Ockham dee send now flight level wun five zero",
+            "expect flight level wun hundred level by Ockham dee send now flight level wun five zero alpha india romeo zero",
             env,
             )
 
@@ -449,10 +462,10 @@ def test_expect_level_abeam_fix_descend_now(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR0 expect flight level 100 level abeam OCK descend now flight level 150",
-            "expect flight level 100 level abeam OCK descend now flight level 150 AIR0",
-            "alpha india romeo zero expect flight level wun hundred level abeam OCK dee send now flight level wun five zero",
-            "expect flight level wun hundred level abeam OCK dee send now flight level wun five zero alpha india romeo zero",
+            "AIR0 expect flight level 100 level abeam Ockham descend now flight level 150",
+            "expect flight level 100 level abeam Ockham descend now flight level 150 AIR0",
+            "alpha india romeo zero expect flight level wun hundred level abeam Ockham dee send now flight level wun five zero",
+            "expect flight level wun hundred level abeam Ockham dee send now flight level wun five zero alpha india romeo zero",
             env,
             )
 
@@ -461,10 +474,10 @@ def test_float_flight_level_by_fix(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR0 when ready descend flight level 150 level by OCK",
-            "when ready descend flight level 150 level by OCK AIR0",
-            "alpha india romeo zero when ready dee send flight level wun five zero level by OCK",
-            "when ready dee send flight level wun five zero level by OCK alpha india romeo zero",
+            "AIR0 when ready descend flight level 150 level by Ockham",
+            "when ready descend flight level 150 level by Ockham AIR0",
+            "alpha india romeo zero when ready dee send flight level wun five zero level by Ockham",
+            "when ready dee send flight level wun five zero level by Ockham alpha india romeo zero",
             env,
             )
 
@@ -472,17 +485,17 @@ def test_float_flight_level_by_fix(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR0 descend flight level 300 level by OCK",
-            "descend flight level 300 level by OCK AIR0",
-            "alpha india romeo zero dee send flight level tree hundred level by OCK",
-            "dee send flight level tree hundred level by OCK alpha india romeo zero",
+            "AIR0 descend flight level 300 level by Ockham",
+            "descend flight level 300 level by Ockham AIR0",
+            "alpha india romeo zero dee send flight level tree hundred level by Ockham",
+            "dee send flight level tree hundred level by Ockham alpha india romeo zero",
             env,
             )
 
     action = Action("AIR0", "expect_level_by_fix,climb", "(300.0, 'OCK', 330)")
 
     assert text_phraseology(action, env).clearance == (
-            "AIR0 expect flight level 330 level by OCK climb now flight level 300"
+            "AIR0 expect flight level 330 level by Ockham climb now flight level 300"
             )
 
 def test_round_hundred_heading_clearance(env: Environment):
@@ -553,9 +566,9 @@ def test_descend_when_ready_level_abeam_fix(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR1 when ready descend flight level 150 level abeam OCK",
-            "when ready descend flight level 150 level abeam OCK AIR1",
-            "alpha india romeo wun when ready dee send flight level wun five zero level abeam OCK",
-            "when ready dee send flight level wun five zero level abeam OCK alpha india romeo wun",
+            "AIR1 when ready descend flight level 150 level abeam Ockham",
+            "when ready descend flight level 150 level abeam Ockham AIR1",
+            "alpha india romeo wun when ready dee send flight level wun five zero level abeam Ockham",
+            "when ready dee send flight level wun five zero level abeam Ockham alpha india romeo wun",
             env,
             )

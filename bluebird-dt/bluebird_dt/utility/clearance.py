@@ -681,7 +681,7 @@ def route_direct_phraseology(value: ActionValueType, on_route: bool) -> list[str
         fix: str = WAYPOINTS.get(value, value)
 
     elif isinstance(value, list):
-        fix = "[" + ", ".join(WAYPOINTS.get(v, str(v)) for v in value) + "]"
+        fix = ", ".join(WAYPOINTS.get(v, str(v)) for v in value)
 
     else:
         # Values other than strings or lists can still be converted
@@ -754,26 +754,29 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
             clearance_parts.extend(["change flight level by", str(value)])
 
         case "change_vertical_speed_to":
-            direction = "climb" if cleared_fl > fl else "descent"
-            clearance_parts.extend(["rate of", direction, str(value), "feet per minute"])
+            assert isinstance(value, int)
+            direction = "climb" if cleared_fl > fl else "descend"
+            clearance_parts.extend([direction, "at", str(abs(value)), "feet per minute"])
 
         case "descend_when_ready,level_by_fix" | "descend_now,level_by_fix":
             assert isinstance(value, tuple)
             when_ready = "when ready " if action_kind.startswith("descend_when_ready") else ""
             level_by = "level by" if aircraft.on_route else "level abeam"
-            clearance_parts.extend([f"{when_ready}descend flight level", str(int(value[0])), level_by, value[1]])
+            fix = WAYPOINTS.get(value[1], value[1])
+            clearance_parts.extend([f"{when_ready}descend flight level", str(int(value[0])), level_by, fix])
 
         case "expect_level_by_fix,climb" | "expect_level_by_fix,descend":
             assert isinstance(value, tuple)
             assert len(value) == 3
             direction = "climb" if action_kind.endswith("climb") else "descend"
             level_by = "level by" if aircraft.on_route else "level abeam"
+            fix = WAYPOINTS.get(value[1], value[1])
             clearance_parts.extend(
                 [
                     "expect flight level",
                     str(value[2]),
                     level_by,
-                    value[1],
+                    fix,
                     f"{direction} now flight level",
                     str(int(value[0])),
                 ]
@@ -884,19 +887,21 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
         # clearance_parts.extend(["change flight level by", str(value)])
 
         case "change_vertical_speed_to":
+            assert isinstance(value, int)
             direction = "climb" if cleared_fl > fl else DESCEND_PHRASEOLOGY
-            clearance_parts.extend(["rate of", direction, str(value), "feet per minute"])
+            clearance_parts.extend([direction, "at", spell_phonetically(str(abs(value))), "feet per minute"])
 
         case "descend_when_ready,level_by_fix" | "descend_now,level_by_fix":
             assert isinstance(value, tuple)
             when_ready = "when ready " if action_kind.startswith("descend_when_ready") else ""
             level_by = "level by" if aircraft.on_route else "level abeam"
+            fix = WAYPOINTS.get(value[1], value[1])
             clearance_parts.extend(
                 [
                     f"{when_ready}{DESCEND_PHRASEOLOGY} flight level",
                     flight_level_phraseology(value[0]),
                     level_by,
-                    value[1],
+                    fix,
                 ]
             )
 
@@ -968,12 +973,13 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
             assert len(value) == 3
             direction = "climb" if action_kind.endswith("climb") else DESCEND_PHRASEOLOGY
             level_by = "level by" if aircraft.on_route else "level abeam"
+            fix = WAYPOINTS.get(value[1], value[1])
             clearance_parts.extend(
                 [
                     "expect flight level",
                     flight_level_phraseology(value[2]),
                     level_by,
-                    value[1],
+                    fix,
                     f"{direction} now flight level",
                     flight_level_phraseology(value[0]),
                 ]
