@@ -123,10 +123,10 @@ def test_descend_altitude_clearance(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR0 descend altitude 5000 feet",
-            "descend altitude 5000 feet AIR0",
-            "alpha india romeo zero dee send altitude five thousand feet",
-            "dee send altitude five thousand feet alpha india romeo zero",
+            "AIR0 descend to altitude 5000 feet",
+            "descend to altitude 5000 feet AIR0",
+            "alpha india romeo zero dee send to altitude five thousand feet",
+            "dee send to altitude five thousand feet alpha india romeo zero",
             env,
             )
 
@@ -137,10 +137,10 @@ def test_climb_altitude_clearance(env: Environment):
 
     assert_action_voice_and_text(
             action,
-            "AIR0 climb altitude 4500 feet",
-            "climb altitude 4500 feet AIR0",
-            "alpha india romeo zero climb altitude four thousand five hundred feet",
-            "climb altitude four thousand five hundred feet alpha india romeo zero",
+            "AIR0 climb to altitude 4500 feet",
+            "climb to altitude 4500 feet AIR0",
+            "alpha india romeo zero climb to altitude four thousand five hundred feet",
+            "climb to altitude four thousand five hundred feet alpha india romeo zero",
             env,
             )
 
@@ -152,7 +152,11 @@ def test_climb_altitude_clearance(env: Environment):
         (3500, "tree thousand five hundred"),
         (10000, "wun zero thousand"),
         (11500, "wun wun thousand five hundred"),
-        (600, "six hundred"),
+        (500, "five hundred"),
+        (600, "five hundred"),
+        (3200, "tree thousand"),
+        (3300, "tree thousand five hundred"),
+        (200, "zero"),
     ],
 )
 def test_altitude_phraseology(altitude_ft: int, expected: str):

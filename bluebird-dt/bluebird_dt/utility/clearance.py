@@ -14,7 +14,7 @@ from bluebird_dt.core.action import ActionValueType
 from bluebird_dt.logger import logger
 from bluebird_dt.utility.constants import QNE
 from bluebird_dt.utility.convert import indicated_altitude_to_pressure_altitude
-from bluebird_dt.utility.number import shortest_heading_direction
+from bluebird_dt.utility.number import round_nearest, shortest_heading_direction
 
 phonetic = {
     "A": "alpha",
@@ -615,9 +615,9 @@ def flight_level_phraseology(flight_level: int) -> str:
 def altitude_phraseology(altitude_ft: int) -> str:
     """
     Read out an altitude in feet following CAP 413, e.g. 3500 -> "tree thousand five hundred",
-    11000 -> "wun wun thousand". The altitude is rounded to the nearest hundred feet.
+    11000 -> "wun wun thousand". The altitude is rounded to the nearest 500 feet.
     """
-    altitude = round(altitude_ft, -2)
+    altitude = int(round_nearest(altitude_ft, 500))
     thousands, hundreds = divmod(altitude, 1000)
     hundreds //= 100
 
@@ -786,7 +786,7 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
         case "change_altitude_to":
             # Altitude is in feet, aircraft.fl is in flight levels (hundreds of feet)
             direction = "climb" if indicated_altitude_to_pressure_altitude(value, QNE) > fl else "descend"
-            clearance_parts.extend([direction, "altitude", f"{int(value)} feet"])
+            clearance_parts.extend([direction, "to altitude", f"{int(round_nearest(value, 500))} feet"])
 
         # lateral actions: "route_direct_to", "change_heading_to", "change_heading_by", "maintain_current_heading",
         #                  "change_cas_to", "change_mach_to"
@@ -974,7 +974,7 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
             clearance_parts.extend(
                 [
                     direction,
-                    "altitude",
+                    "to altitude",
                     altitude_phraseology(int(value)),
                     "feet",
                 ]
