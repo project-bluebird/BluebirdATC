@@ -603,11 +603,12 @@ def spell_phonetically(spelled_output: str) -> str:
 
 def flight_level_phraseology(flight_level: int) -> str:
     value_string = str(int(flight_level))
+    suffix = ""
 
     if len(value_string) == 3 and value_string[-2:] == "00":
-        return f"{spell_phonetically(value_string[0])} hundred"
+        value_string, suffix = value_string[0], " hundred"
 
-    return spell_phonetically(value_string)
+    return spell_phonetically(value_string) + suffix
 
 
 def heading_phraseology(heading: float) -> str:
@@ -642,33 +643,51 @@ def beautify_callsign(callsign: str) -> str:
     Abbreviates or reads out callsign
     """
 
-    RT_callsign = ""
-    if callsign[0] == "N" and callsign[1] in [
-        "0",
-        "1",
-        "2",
-        "3",
-        "4",
-        "5",
-        "6",
-        "7",
-        "8",
-        "9",
-    ]:
-        abbreviation = "N" + callsign[-3:]
-        return spell_phonetically(abbreviation)
-    if callsign[0:3] in operators:
-        RT_callsign += operators[callsign[0:3]][0]
-        identifier = callsign[3:]
-        for i in range(0, len(identifier)):
-            RT_callsign += " " + phonetic[identifier[i]]
+    if callsign[0] == "N" and callsign[1] in "0123456789":
+        callsign = "N" + callsign[-3:]
+    elif callsign[0:3] in operators:
+        return operators[callsign[0:3]][0] + "".join(" " + phonetic[character] for character in callsign[3:])
+    elif not re.search(r"[A-Z]{3}[0-9]{1,4}[A-Z]*", callsign):
+        callsign = callsign[0] + callsign[-2:]
 
-        return RT_callsign
-    if re.search(r"[A-Z]{3}[0-9]{1,4}[A-Z]*", callsign):
-        return spell_phonetically(callsign)
+    return spell_phonetically(callsign)
 
-    abbreviation = callsign[0] + callsign[-2:]
-    return spell_phonetically(abbreviation)
+
+def aircraft_for_clearance(callsign: str, environment: Environment) -> Aircraft:
+    """
+    The aircraft a clearance is issued to, or a placeholder if the callsign is not in the environment
+    """
+    aircraft: Aircraft | None = environment.aircraft.get(callsign, None)
+
+    if aircraft is None:
+        logger.warning(f"Callsign {callsign} unavailable in environment.", stacklevel=3)
+        aircraft = Aircraft(
+            lat=0,
+            lon=0,
+            fl=0,
+            heading=0,
+            flight_plan=FlightPlan(route=Route(["ALPHA", "BRAVO"])),
+            callsign=callsign,
+        )
+
+    return aircraft
+
+
+def route_direct_phraseology(value: ActionValueType, on_route: bool) -> list[str]:
+    """
+    Clearance parts for route_direct_to, naming the fix or fixes
+    """
+    if isinstance(value, str):
+        fix: str = WAYPOINTS.get(value, value)
+
+    elif isinstance(value, list):
+        fix = "[" + ", ".join(WAYPOINTS.get(v, str(v)) for v in value) + "]"
+
+    else:
+        # Values other than strings or lists can still be converted
+        fix = str(value)
+
+    return ["route direct", fix] if on_route else ["resume own navigation", fix]
 
 
 def text_phraseology(action: Action, environment: Environment) -> ClearanceAndResponse:
@@ -712,18 +731,7 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
     action_kind: str = action.kind
     value: ActionValueType = action.value
 
-    aircraft: Aircraft | None = environment.aircraft.get(callsign, None)
-
-    if aircraft is None:
-        logger.warning(f"Callsign {callsign} unavailable in environment.", stacklevel=2)
-        aircraft = Aircraft(
-            lat=0,
-            lon=0,
-            fl=0,
-            heading=0,
-            flight_plan=FlightPlan(route=Route(["ALPHA", "BRAVO"])),
-            callsign=callsign,
-        )
+    aircraft = aircraft_for_clearance(callsign, environment)
 
     fl = aircraft.fl
     cleared_fl = aircraft.cleared_fl
@@ -734,6 +742,7 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
         # vertical actions: "change_flight_level_to", "change_flight_level_by", "change_vertical_speed_to",
         #                   "descend_when_ready,level_by_fix", "descend_now,level_by_fix"
         case "change_flight_level_to":
+            assert isinstance(value, int)
             # Only for text clearance, (not phonetic clearance)
             direction = "climb" if value > fl else "descend"
             # Aircraft flight level stored as a float - change to int
@@ -748,51 +757,32 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
             direction = "climb" if cleared_fl > fl else "descent"
             clearance_parts.extend(["rate of", direction, str(value), "feet per minute"])
 
-        case "descend_when_ready,level_by_fix":
+        case "descend_when_ready,level_by_fix" | "descend_now,level_by_fix":
             assert isinstance(value, tuple)
-            if aircraft.on_route:
-                clearance_parts.extend(["when ready descend flight level", str(int(value[0])), "level by", value[1]])
-            else:
-                clearance_parts.extend(["when ready descend flight level", str(int(value[0])), "level abeam", value[1]])
+            when_ready = "when ready " if action_kind.startswith("descend_when_ready") else ""
+            level_by = "level by" if aircraft.on_route else "level abeam"
+            clearance_parts.extend([f"{when_ready}descend flight level", str(int(value[0])), level_by, value[1]])
 
-        case "expect_level_by_fix,descend":
+        case "expect_level_by_fix,climb" | "expect_level_by_fix,descend":
             assert isinstance(value, tuple)
-            on_route = "level by" if aircraft.on_route else "level abeam"
+            assert len(value) == 3
+            direction = "climb" if action_kind.endswith("climb") else "descend"
+            level_by = "level by" if aircraft.on_route else "level abeam"
             clearance_parts.extend(
                 [
                     "expect flight level",
                     str(value[2]),
-                    on_route,
+                    level_by,
                     value[1],
-                    "descend now flight level",
+                    f"{direction} now flight level",
                     str(int(value[0])),
                 ]
             )
-
-        case "expect_level_by_fix,climb":
-            assert isinstance(value, tuple)
-            on_route = "level by" if aircraft.on_route else "level abeam"
-            clearance_parts.extend(
-                [
-                    "expect flight level",
-                    str(value[2]),
-                    on_route,
-                    value[1],
-                    "climb now flight level",
-                    str(int(value[0])),
-                ]
-            )
-
-        case "descend_now,level_by_fix":
-            assert isinstance(value, tuple)
-            if aircraft.on_route:
-                clearance_parts.extend(["descend flight level", str(int(value[0])), "level by", value[1]])
-            else:
-                clearance_parts.extend(["descend flight level", str(int(value[0])), "level abeam", value[1]])
 
         # lateral actions: "route_direct_to", "change_heading_to", "change_heading_by", "maintain_current_heading",
         #                  "change_cas_to", "change_mach_to"
         case "change_heading_to":
+            assert isinstance(value, int)
             # Values come from HMI as floats - change to int before formatting.
             new_heading = f"{int(value):03d} degrees"
             clearance_parts.extend(["fly heading", new_heading])
@@ -801,25 +791,13 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
             clearance_parts.append("continue present heading")
 
         case "change_heading_by":
+            assert isinstance(value, int)
             turn_direction = "right" if value > 0 else "left"
             turn_amount = f"{abs(value)} degrees"
             clearance_parts.extend(["turn", turn_direction, turn_amount])
 
         case "route_direct_to":
-            if isinstance(value, str):
-                fix: str = WAYPOINTS.get(value, value)
-
-            elif isinstance(value, list):
-                fix = "[" + ", ".join(WAYPOINTS.get(v, str(v)) for v in value) + "]"
-
-            else:
-                # Values other than strings or lists can still be converted
-                fix = str(value)
-
-            if aircraft.cleared_instructions.on_route:
-                clearance_parts.extend(["route direct", fix])
-            else:
-                clearance_parts.extend(["resume own navigation", str(fix)])
+            clearance_parts.extend(route_direct_phraseology(value, aircraft.cleared_instructions.on_route))
 
         case "change_cas_to":
             clearance_parts.extend(["fly speed", str(value), "knots"])
@@ -850,9 +828,10 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
                 pilot_response=f"Squawking ident, {callsign}",
             )
         case "change_heading_to_by_direction":
+            assert isinstance(value, tuple)
             return ClearanceAndResponse(
-                clearance=f"{callsign}, turn {action.value[1]} heading {action.value[0]}",
-                pilot_response=f"Turning {action.value[1]} heading {action.value[0]}, {callsign}",
+                clearance=f"{callsign}, turn {value[1]} heading {value[0]}",
+                pilot_response=f"Turning {value[1]} heading {value[0]}, {callsign}",
             )
 
         case "message":
@@ -875,57 +854,16 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
 
 def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndResponse:
     """
-    Generate clearance that would be issued for an action with matching response
+    Generate the spoken form of the clearance and read-back that text_phraseology gives for an action
 
-    An ATC clearance is an authorisation for an aircraft to proceed under
-    specific conditions within controlled airspace.  This clearance would be
-    issued to a pilot, who then responds with a read-back.
-
-    The clearance depend primarily on the action, but can also depend on the
-    current state of the aircraft and its flight plan. For example, an action to
-    change flight level to FL200 could either be issued as "climb flight level
-    200" or "descend flight level 200", depending on the altitude when the
-    clearance was delivered.  This reference data is contained in the
-    environment object.
-
-    Parameters
-    ----------
-    action: Action
-        Action to be converted to an ATC clearance
-    environment: Environment
-        Current state of the environment (in particular the Aircraft objects)
-
-    Returns
-    ----------
-    clearance : str
-        Clearance to be issued to a pilot
-    response : str
-        Expected pilot response (read-back) from an issued clearance
-
-    Notes
-    ----------
-    Clearance and response are returned as a named tuple.
-
-    Reference:
-    https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap4_section_4.html
-    "FAA: ATC Clearances and Aircraft Separation"
+    Numbers and callsigns are read out with the phonetic spellings in `phonetic`, following the UK CAA
+    Radiotelephony Manual (CAP 413).
     """
     callsign: str = action.callsign
     action_kind: str = action.kind
     value: ActionValueType = action.value
 
-    aircraft: Aircraft | None = environment.aircraft.get(callsign, None)
-
-    if aircraft is None:
-        logger.warning(f"Callsign {callsign} unavailable in environment.", stacklevel=2)
-        aircraft = Aircraft(
-            lat=0,
-            lon=0,
-            fl=0,
-            heading=0,
-            flight_plan=FlightPlan(route=Route(["ALPHA", "BRAVO"])),
-            callsign=callsign,
-        )
+    aircraft = aircraft_for_clearance(callsign, environment)
 
     fl = aircraft.fl
     cleared_fl = aircraft.cleared_fl
@@ -936,6 +874,7 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
         # vertical actions: "change_flight_level_to", "change_flight_level_by", "change_vertical_speed_to",
         #                   "descend_when_ready,level_by_fix", "descend_now,level_by_fix"
         case "change_flight_level_to":
+            assert isinstance(value, int)
             direction = "climb" if value > fl else DESCEND_PHRASEOLOGY
             # Aircraft flight level stored as a float - change to int
             clearance_parts.extend([direction, "flight level", flight_level_phraseology(int(value))])
@@ -948,24 +887,15 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
             direction = "climb" if cleared_fl > fl else DESCEND_PHRASEOLOGY
             clearance_parts.extend(["rate of", direction, str(value), "feet per minute"])
 
-        case "descend_when_ready,level_by_fix":
+        case "descend_when_ready,level_by_fix" | "descend_now,level_by_fix":
             assert isinstance(value, tuple)
+            when_ready = "when ready " if action_kind.startswith("descend_when_ready") else ""
+            level_by = "level by" if aircraft.on_route else "level abeam"
             clearance_parts.extend(
                 [
-                    f"when ready {DESCEND_PHRASEOLOGY} flight level",
+                    f"{when_ready}{DESCEND_PHRASEOLOGY} flight level",
                     flight_level_phraseology(value[0]),
-                    "level by",
-                    value[1],
-                ]
-            )
-
-        case "descend_now,level_by_fix":
-            assert isinstance(value, tuple)
-            clearance_parts.extend(
-                [
-                    f"{DESCEND_PHRASEOLOGY} flight level",
-                    flight_level_phraseology(value[0]),
-                    "level by",
+                    level_by,
                     value[1],
                 ]
             )
@@ -973,6 +903,7 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
         # lateral actions: "route_direct_to", "change_heading_to", "change_heading_by", "maintain_current_heading",
         #                  "change_cas_to", "change_mach_to"
         case "change_heading_to":
+            assert isinstance(value, int)
             clearance_parts.extend(
                 ["turn", shortest_heading_direction(aircraft.heading, value), "heading", heading_phraseology(value)]
             )
@@ -981,25 +912,13 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
             clearance_parts.append("continue present heading")
 
         case "change_heading_by":
+            assert isinstance(value, int)
             turn_direction = "right" if value > 0 else "left"
             turn_amount = f"{abs(value)}"
             clearance_parts.extend(["turn", turn_direction, spell_phonetically(turn_amount), "degrees"])
 
         case "route_direct_to":
-            if isinstance(value, str):
-                fix: str = WAYPOINTS.get(value, value)
-
-            elif isinstance(value, list):
-                fix = "[" + ", ".join(WAYPOINTS.get(v, str(v)) for v in value) + "]"
-
-            else:
-                # Values other than strings or lists can still be converted
-                fix = str(value)
-
-            if aircraft.cleared_instructions.on_route:
-                clearance_parts.extend(["route direct", fix])
-            else:
-                clearance_parts.extend(["resume own navigation", str(fix)])
+            clearance_parts.extend(route_direct_phraseology(value, aircraft.cleared_instructions.on_route))
 
         case "change_cas_to":
             clearance_parts.extend(["speed", spell_phonetically(str(value)), "knots"])
@@ -1044,45 +963,19 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
             else:
                 clearance_parts.append("contact next frequency")
 
-        case "expect_level_by_fix,descend":
+        case "expect_level_by_fix,climb" | "expect_level_by_fix,descend":
             assert isinstance(value, tuple)
-            expected_level = value[2]
-            expected_phraseology = flight_level_phraseology(expected_level)
-
-            cleared_level = value[0]
-            cleared_phraseology = flight_level_phraseology(cleared_level)
-
-            on_route = "level by" if aircraft.on_route else "level abeam"
-
+            assert len(value) == 3
+            direction = "climb" if action_kind.endswith("climb") else DESCEND_PHRASEOLOGY
+            level_by = "level by" if aircraft.on_route else "level abeam"
             clearance_parts.extend(
                 [
                     "expect flight level",
-                    expected_phraseology,
-                    on_route,
+                    flight_level_phraseology(value[2]),
+                    level_by,
                     value[1],
-                    f"{DESCEND_PHRASEOLOGY} now flight level",
-                    cleared_phraseology,
-                ]
-            )
-
-        case "expect_level_by_fix,climb":
-            assert isinstance(value, tuple)
-            expected_level = value[2]
-            expected_phraseology = flight_level_phraseology(expected_level)
-
-            cleared_level = value[0]
-            cleared_phraseology = flight_level_phraseology(cleared_level)
-
-            on_route = "level by" if aircraft.on_route else "level abeam"
-
-            clearance_parts.extend(
-                [
-                    "expect flight level",
-                    expected_phraseology,
-                    on_route,
-                    value[1],
-                    "climb now flight level",
-                    cleared_phraseology,
+                    f"{direction} now flight level",
+                    flight_level_phraseology(value[0]),
                 ]
             )
 

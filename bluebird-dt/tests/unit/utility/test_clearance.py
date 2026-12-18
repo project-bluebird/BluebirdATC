@@ -546,3 +546,16 @@ def test_message_voice_clearance(env: Environment, caplog: pytest.LogCaptureFixt
     assert voice.clearance == "Hold position"
     assert voice.pilot_response == ""
     assert caplog.records == []
+
+def test_descend_when_ready_level_abeam_fix(env: Environment):
+    action = Action("AIR1", "descend_when_ready,level_by_fix", (150, "OCK"))
+    env.aircraft["AIR1"].on_route = False
+
+    assert_action_voice_and_text(
+            action,
+            "AIR1 when ready descend flight level 150 level abeam OCK",
+            "when ready descend flight level 150 level abeam OCK AIR1",
+            "alpha india romeo wun when ready dee send flight level wun five zero level abeam OCK",
+            "when ready dee send flight level wun five zero level abeam OCK alpha india romeo wun",
+            env,
+            )
