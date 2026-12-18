@@ -3,6 +3,7 @@ from __future__ import annotations
 import typing
 
 import numpy as np
+from bluebird_dt.core.pos2d import Pos2D
 
 from bluebird_gymnasium.envs.base import BaseEnv
 from bluebird_gymnasium.utils.constants import DIST_EXIT_LEVEL_THRESHOLD
@@ -17,7 +18,6 @@ from bluebird_gymnasium.utils.simulator_utils import (
 
 if typing.TYPE_CHECKING:
     from bluebird_dt.core.environment import Environment as SimulatorEnv
-    from bluebird_dt.core.pos2d import Pos2D
 
     from bluebird_gymnasium.utils.types import ACStateTracker, Number
 
@@ -80,6 +80,17 @@ def _get_relevant_data(
         exit_pos2d = ac_tracked_state.sector_exit_pos
 
     return entry_fl, exit_fl, exit_pos2d
+
+
+def _exit_window(
+    simulator_env: SimulatorEnv,
+    callsign: str,
+    airspace_sector: str,
+    exit_window_width: float,
+) -> tuple[Pos2D, Pos2D]:
+    aircraft = simulator_env.aircraft[callsign]
+    window = simulator_env.airspace.get_exit_window(aircraft, exit_window_width, airspace_sector)
+    return Pos2D.from_array(window[0]), Pos2D.from_array(window[1])
 
 
 def overflier_const(gym_env: BaseEnv, callsign: str, action: int, **kwargs) -> float:  # noqa: ARG001, ANN003
@@ -260,7 +271,8 @@ def climb_target_linear(gym_env: BaseEnv, callsign: str, action: int, **kwargs) 
         # get the (lateral) track distance to exit position
         # and the (lateral) travel distance to the exit flight level
         if ac_tracked_state is None:
-            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl)
+            exit_window = _exit_window(simulator_env, callsign, _sector, gym_env.exit_window_width)
+            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl, exit_window=exit_window)
             ret = ret[2:]
         else:
             ret = (
@@ -321,7 +333,8 @@ def descent_target_linear(gym_env: BaseEnv, callsign: str, action: int, **kwargs
         # get the (lateral) track distance to exit position
         # and the (lateral) travel distance to the exit flight level
         if ac_tracked_state is None:
-            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl)
+            exit_window = _exit_window(simulator_env, callsign, _sector, gym_env.exit_window_width)
+            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl, exit_window=exit_window)
             ret = ret[2:]
         else:
             ret = (
@@ -391,7 +404,8 @@ def descent_target_linear_shaped(gym_env: BaseEnv, callsign: str, action: int, *
         # get the (lateral) track distance to exit position
         # and the (lateral) travel distance to the exit flight level
         if ac_tracked_state is None:
-            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl)
+            exit_window = _exit_window(simulator_env, callsign, _sector, gym_env.exit_window_width)
+            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl, exit_window=exit_window)
             ret = ret[2:]
         else:
             ret = (
@@ -468,7 +482,8 @@ def climb_target_quad(gym_env: BaseEnv, callsign: str, action: int, **kwargs) ->
         # get the (lateral) track distance to exit position
         # and the (lateral) travel distance to the exit flight level
         if ac_tracked_state is None:
-            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl)
+            exit_window = _exit_window(simulator_env, callsign, _sector, gym_env.exit_window_width)
+            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl, exit_window=exit_window)
             ret = ret[2:]
         else:
             ret = (
@@ -524,7 +539,8 @@ def descent_target_quad(gym_env: BaseEnv, callsign: str, action: int, **kwargs) 
         # get the (lateral) track distance to exit position
         # and the (lateral) travel distance to the exit flight level
         if ac_tracked_state is None:
-            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl)
+            exit_window = _exit_window(simulator_env, callsign, _sector, gym_env.exit_window_width)
+            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl, exit_window=exit_window)
             ret = ret[2:]
         else:
             ret = (
@@ -600,7 +616,8 @@ def climb_target_exp(gym_env: BaseEnv, callsign: str, action: int, **kwargs) -> 
         # get the (lateral) track distance to exit position
         # and the (lateral) travel distance to the exit flight level
         if ac_tracked_state is None:
-            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl)
+            exit_window = _exit_window(simulator_env, callsign, _sector, gym_env.exit_window_width)
+            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl, exit_window=exit_window)
             ret = ret[2:]
         else:
             ret = (
@@ -690,7 +707,8 @@ def descent_target_exp(gym_env: BaseEnv, callsign: str, action: int, **kwargs) -
         # get the (lateral) track distance to exit position
         # and the (lateral) travel distance to the exit flight level
         if ac_tracked_state is None:
-            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl)
+            exit_window = _exit_window(simulator_env, callsign, _sector, gym_env.exit_window_width)
+            ret = basic_distances(ac, simulator_env.airspace, exit_pos2d, exit_fl, exit_window=exit_window)
             ret = ret[2:]
         else:
             ret = (

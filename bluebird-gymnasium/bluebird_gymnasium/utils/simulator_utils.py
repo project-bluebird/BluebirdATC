@@ -16,8 +16,13 @@ from bluebird_dt.utility.convert import (
 
 from bluebird_gymnasium.utils.constants import DEFAULT_RATE_OF_CLIMB_DESCENT
 from bluebird_gymnasium.utils.geo_utils import (
+    _get_centreline_distance,
+    distance_to_line_segment,
     get_centreline_distance,
+    get_route_segments,
+    opposite_sides_of_line,
 )
+from bluebird_gymnasium.utils.types import ExitLeg
 
 if typing.TYPE_CHECKING:
     from bluebird_dt.core.aircraft import Aircraft
@@ -632,12 +637,116 @@ def time_to_target_pos_along_route(
     return time_to_target_pos
 
 
+def _route_lines(
+    route: list[str],
+    airspace: Airspace,
+    route_start_position: Pos2D | None = None,
+) -> list[tuple[Pos2D, Pos2D]]:
+    start_from = (route_start_position, route[0]) if route_start_position is not None else None
+    return [nline.get_line() for nline in get_route_segments(route, airspace, start_from=start_from)]
+
+
+def _exit_leg(exit_pos: Pos2D, exit_window: tuple[Pos2D, Pos2D], segments: list[tuple[Pos2D, Pos2D]]) -> ExitLeg:
+    _, _, exit_track_dist = _get_centreline_distance(exit_pos, segments)
+    start_track_dist = 0.0
+    idx = 0
+    for idx, (start, end) in enumerate(segments):  # noqa: B007
+        length = start.distance(end)
+        # an exit point at a fix belongs to the leg ending at that fix.
+        if idx == len(segments) - 1 or start_track_dist + length >= exit_track_dist - 1e-6:
+            break
+        start_track_dist += length
+    start, end = segments[idx]
+    inside_pos = exit_pos.forward(1.0, end.bearing_to(start))
+    return ExitLeg(start_track_dist, distance_to_line_segment(start, exit_window), inside_pos)
+
+
+def route_exit_leg(
+    exit_pos: Pos2D,
+    exit_window: tuple[Pos2D, Pos2D],
+    route: list[str],
+    airspace: Airspace,
+    route_start_position: Pos2D | None = None,
+) -> ExitLeg:
+    """Get the route leg that crosses the sector boundary through the exit window.
+
+    This is the leg onto which the exit point projects. For a given route it
+    is fixed, so it can be computed once and passed to
+    `track_distance_to_exit_window`.
+
+    Args:
+        exit_pos: the sector exit point.
+        exit_window: the start and end positions of the exit window line.
+        route: the route (filed or current) of the aircraft.
+        airspace: the airspace which contains the route.
+        route_start_position: a non-standard start position of the route
+            (see `distance_to_target_pos_along_route`).
+
+    Returns:
+        the track distance from the route start to the leg start, the leg
+        start's distance to the exit window, and a point just inside the
+        window line (1 nm back from the exit point along the leg).
+    """
+    return _exit_leg(exit_pos, exit_window, _route_lines(route, airspace, route_start_position))
+
+
+def track_distance_to_exit_window(
+    position: Pos2D,
+    route: list[str],
+    airspace: Airspace,
+    exit_window: tuple[Pos2D, Pos2D],
+    exit_leg: ExitLeg | None = None,
+    exit_pos: Pos2D | None = None,
+    route_start_position: Pos2D | None = None,
+) -> Number:
+    """Compute an aircraft's along-route distance to its exit window.
+
+    A correct sector exit is crossing the exit window, so the distance is
+    measured to the window, not to the exit point at its centre:
+
+    - before the leg crossing the boundary: the track distance (along the
+      route centreline) to the start of that leg, plus the leg start's
+      distance to the window.
+    - on that leg (or past it): the shortest distance to the window. this is
+      about the along-track distance for an aircraft within the window's
+      width, whatever its offset from the route.
+
+    Args:
+        position: the aircraft position.
+        route: the route (filed or current) of the aircraft.
+        airspace: the airspace which contains the route.
+        exit_window: the start and end positions of the exit window line.
+        exit_leg: the route leg crossing the boundary (see `route_exit_leg`).
+            if not set, it is computed from `exit_pos`.
+        exit_pos: the sector exit point. only used if `exit_leg` is not set.
+        route_start_position: a non-standard start position of the route
+            (see `distance_to_target_pos_along_route`).
+
+    Returns:
+        the distance (in nautical miles). 0 once the aircraft is past the
+        exit window line.
+    """
+    segments = _route_lines(route, airspace, route_start_position)
+    if exit_leg is None:
+        exit_leg = _exit_leg(exit_pos, exit_window, segments)
+
+    _, _, track_dist = _get_centreline_distance(position, segments)
+    if track_dist < exit_leg.start_track_dist:
+        return exit_leg.start_track_dist - track_dist + exit_leg.start_to_window
+
+    if opposite_sides_of_line(position, exit_leg.inside_pos, exit_window):
+        return 0.0
+    return distance_to_line_segment(position, exit_window)
+
+
 def basic_distances(
     aircraft: Aircraft,
     airspace: Airspace,
     target_pos2d: Pos2D,
     target_fl: Number,
     current_route_start_position: Pos2D | None = None,
+    exit_window: tuple[Pos2D, Pos2D] | None = None,
+    exit_leg: ExitLeg | None = None,
 ) -> tuple[Number, Number, Number, Number]:
     """Computes different distances to a target position/level for an aircraft.
 
@@ -663,6 +772,12 @@ def basic_distances(
             situations when the current route is different from the filed
             route (i.e., a subset of the filed route) due to a route direct
             action in a previous time step.
+        exit_window: the exit window, when the target is the sector exit. if
+            set, the track distances are measured to the window (see
+            `track_distance_to_exit_window`). Optional. Defaults to None.
+        exit_leg: the filed route leg crossing the boundary (see
+            `route_exit_leg`), computed if not set. only used with
+            `exit_window`. Optional. Defaults to None.
 
     Returns:
         a tuple containing the aforementioned distances (in nautical miles).
@@ -670,6 +785,25 @@ def basic_distances(
 
     # linear distance to target position
     linear_distance_to_pos = aircraft.pos2d().distance(target_pos2d)
+
+    if exit_window is not None:
+        route = aircraft.flight_plan.route
+        track_distance_to_pos_fr = track_distance_to_exit_window(
+            aircraft.pos2d(), route.filed, airspace, exit_window, exit_leg=exit_leg, exit_pos=target_pos2d
+        )
+        if route.filed == route.current:
+            track_distance_to_pos_cr = track_distance_to_pos_fr
+        else:
+            track_distance_to_pos_cr = track_distance_to_exit_window(
+                aircraft.pos2d(),
+                route.current,
+                airspace,
+                exit_window,
+                exit_pos=target_pos2d,
+                route_start_position=current_route_start_position,
+            )
+        dist_to_level, _ = distance_time_to_target_fl(aircraft, target_fl)
+        return linear_distance_to_pos, track_distance_to_pos_fr, track_distance_to_pos_cr, dist_to_level
 
     # filed route (fr) track distance to target position
     track_distance_to_pos_fr = distance_to_target_pos_along_route(

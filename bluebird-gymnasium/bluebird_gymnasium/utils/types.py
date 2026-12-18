@@ -122,12 +122,21 @@ class ForwardFixesInfo:
     use_filed_route: bool = True
 
 
+class ExitLeg(typing.NamedTuple):
+    """The route leg that crosses the sector boundary through the exit window."""
+
+    start_track_dist: float  # track distance (nm) from the route start to the leg start
+    start_to_window: float  # distance (nm) from the leg start to the exit window
+    inside_pos: Pos2D  # a point 1 nm back from the exit point along the leg (inside the window line)
+
+
 @dataclass
 class ACStateTracker:
     # static data
     sector_entry_pos: Pos2D | None = None
     sector_exit_pos: Pos2D | None = None
     sector_exit_window: tuple[Pos2D, Pos2D] | None = None
+    sector_exit_leg: ExitLeg | None = None  # on the filed route
     sector_entry_timestep: int | None = None
     entry_coords: dict[str, Coordination] | None = None
     exit_coords: dict[str, Coordination] | None = None
