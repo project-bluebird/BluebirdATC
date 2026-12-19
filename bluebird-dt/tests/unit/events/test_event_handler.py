@@ -1161,9 +1161,9 @@ class TestUpdateAirspaceConfiguration:
 
     def test_bandbox_creation(self):
         # Attempt to create a bandbox from non-existent individual sectors.
-        # split_sector("SPRINGFIELD") is a no-op (maps to single sector),
+        # On SimpleSpringfield, split_sector("SPRINGFIELD") is a no-op (maps to single sector),
         # so the bandbox creation is rejected and the config is unchanged.
-        env, manager, _,  _, episode_start, episode_end = setup_test_sim()
+        env, manager, _,  _, episode_start, episode_end = setup_test_sim("SimpleSpringfield")
         df = build_default_test_df(EventDtypes.sectors_dtypes, env)
         bandbox_name = "BANDBOX1"
         bandboxed_sectors = ["NONEXISTENT_A", "NONEXISTENT_B"]

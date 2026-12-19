@@ -12,18 +12,29 @@ from pydantic import BaseModel, ValidationError
 from bluebird_dt.core import Action, Coordination
 from bluebird_dt.logger import logger
 from bluebird_dt.manager.environment_manager import EnvironmentConfig, PredictorConfig
-from bluebird_dt.scenario_manager.springfield import SpringfieldScenarioManager, SpringfieldScenarioManagerConfig
+from bluebird_dt.scenario_manager.springfield import (
+    SimpleSpringfieldScenarioManagerConfig,
+    SpringfieldScenarioManager,
+    SpringfieldScenarioManagerConfig,
+)
 from bluebird_dt.simulator import Simulator
 from bluebird_dt.simulator.simconfig import SaveConfig, SimConfig, SimulatorConfig
 from bluebird_dt.utility.paths import LOG_DIR
 
 
-def test_springfield_simulation():
+@pytest.mark.parametrize(
+    ("category", "expected_sectors"),
+    [
+        ("Springfield", ["GILES", "LORNA", "MILLA", "OTTER", "SPRINGFIELD"]),
+        ("SimpleSpringfield", ["SPRINGFIELD"]),
+    ],
+)
+def test_springfield_simulation(category: str, expected_sectors: list[str]):
     """
-    Test the Springfield simulation loads as expected
+    Test the Springfield simulations load as expected
     """
 
-    sf_sim = Simulator.from_category(category="Springfield", scenario_name="testScenario")
+    sf_sim = Simulator.from_category(category=category, scenario_name="testScenario")
 
     # evolve 1 timestep
     sf_sim.evolve(6)
@@ -32,11 +43,7 @@ def test_springfield_simulation():
     airspace = sf_sim.manager.environment.airspace
     sector_list = list(airspace.sectors)
 
-    assert sorted(sector_list) == sorted(
-        [
-            "SPRINGFIELD"
-        ]
-    )
+    assert sorted(sector_list) == sorted(expected_sectors)
 
 @pytest.mark.parametrize(
     ("category", "scenario_name"),
@@ -91,6 +98,7 @@ def test_log_filename(category: str, scenario_name: str):
     ("category", "scenario_name", "scenario_config_type"),
     [
         ("Springfield", "testScenario", SpringfieldScenarioManagerConfig),
+        ("SimpleSpringfield", "testScenario", SimpleSpringfieldScenarioManagerConfig),
     ],
 )
 def test_sim_config(category: str, scenario_name:str, scenario_config_type: type[SpringfieldScenarioManager]):

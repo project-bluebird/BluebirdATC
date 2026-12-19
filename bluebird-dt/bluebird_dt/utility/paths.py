@@ -7,6 +7,7 @@ ROOT_DIR = importlib.resources.files("bluebird_dt")
 # We have the data in the bluebird_dt package itself.
 BASE_DATA_DIR = ROOT_DIR.joinpath("scenario_data")
 SPRINGFIELD_DIR: str = os.path.join(BASE_DATA_DIR, "Springfield")
+SIMPLE_SPRINGFIELD_DIR: str = os.path.join(BASE_DATA_DIR, "SimpleSpringfield")
 
 # Environment variable used to override where scenario logs / replay files are written.
 LOG_DIR_ENV_VAR = "BLUEBIRD_LOG_DIR"
