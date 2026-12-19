@@ -6,9 +6,8 @@ from typing import TypedDict
 
 from bluebird_dt.core import Action
 from bluebird_dt.logger import logger
-from bluebird_dt.utility.convert import (
-    timestamp_to_string,
-)
+from bluebird_dt.utility.constants import QNE
+from bluebird_dt.utility.convert import indicated_altitude_to_pressure_altitude, timestamp_to_string
 from bluebird_dt.utility.number import round_nearest
 from bluebird_dt.utility.supported_actions import SUPPORTED_ACTIONS
 
@@ -349,11 +348,26 @@ class Pilot:
 
             # In case this is True from a previous level_by_fix action
             aircraft.predictor_params["descending_to_level_by_point"] = False
-        else:
-            cleared_fl = aircraft.fl + action.value if action.kind == "change_flight_level_by" else action.value
+        elif action.kind == "change_flight_level_by":
+            cleared_fl = aircraft.fl + action.value
+        elif action.kind == "change_altitude_to":
+            altitude_ft = action.value
+            if altitude_ft % 500 != 0:
+                rounded_altitude_ft = round_nearest(altitude_ft, 500)
+                logger.warning(
+                    f"{self.callsign}: Cleared or selected altitude ({altitude_ft}) is not a multiple of 500ft. "
+                    f"It will be rounded to the nearest multiple of 500ft ({rounded_altitude_ft}).",
+                    stacklevel=2,
+                )
+                altitude_ft = rounded_altitude_ft
 
-        # Set cleared_fl to the nearest multiple of 10
-        if cleared_fl % 10 != 0:
+            # For now assume a global QNH of 1013.25
+            cleared_fl = indicated_altitude_to_pressure_altitude(altitude_ft, QNE)
+        else:
+            cleared_fl = action.value
+
+        if action.kind != "change_altitude_to" and cleared_fl % 10 != 0:
+            # Set cleared_fl to the nearest multiple of 10
             rounded_cleared_fl = round_nearest(cleared_fl, 10)
 
             logger.warning(
