@@ -513,8 +513,8 @@ class TestFunctions:
                 ("change_vertical_speed_to", True),
                 ("change_heading_to", True),
                 ("change_heading_by", True),
-                ("change_cas_to", False),
-                ("change_mach_to", False),
+                ("change_cas_to", True),
+                ("change_mach_to", True),
             ],
         )
         @pytest.mark.asyncio
