@@ -10,6 +10,7 @@ from bluebird_dt.events import EventHandler
 from bluebird_dt.manager import EnvironmentManager
 from bluebird_dt.scenario_manager.infinite import Infinite, check_safe_to_spawn
 from bluebird_dt.simulator import Simulator
+from bluebird_dt.utility import geometry
 
 
 class ScriptedPoisson:
@@ -347,6 +348,21 @@ def test_penumbra_contains_every_start_point(scenario_name):
         for _ in range(200):
             aircraft, _, _ = sm.spawn_aircraft(routes, callsign="TEST", spawn_distance_behind_fix=spawn_distance_behind_fix)
             assert min_lat < aircraft.lat <= max_lat and min_lon < aircraft.lon <= max_lon
+
+
+def test_max_lateral_offset_crosses_sector():
+    """
+    An aircraft that starts as far as possible to either side of its route should cross the sector, not fly along its
+    edge.
+    """
+    airspace, routes, sector_name = AirspaceLoader.load("I-Sector")
+    sm = Infinite(airspace=airspace, routes=routes, sector_name=sector_name, aircraft_on_route=False)
+    for route in routes:
+        start, end = airspace.fixes.places[route.filed[0]], airspace.fixes.places[route.filed[-1]]
+        for offset_heading in geometry.get_perpendicular_headings(start, end, airspace.geo_helper):
+            furthest_start = start.forward(sm.max_lateral_offset(route), offset_heading)
+            halfway = furthest_start.forward(start.distance(end) / 2, start.bearing_to(end))
+            assert airspace.sectors[sector_name].contains_laterally(halfway)
 
 
 @pytest.mark.parametrize(
