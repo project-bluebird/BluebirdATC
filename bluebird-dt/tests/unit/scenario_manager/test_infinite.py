@@ -390,6 +390,18 @@ def test_check_safe_to_spawn(generate_simple_environment, min_spawn_distance):
                 break
         assert expected_safe == check_safe_to_spawn(a, env, min_spawn_distance)
 
+
+def test_check_safe_to_spawn_level_rounding(generate_simple_environment):
+    """
+    An aircraft should count as at the same level as one whose level is off by rounding error.
+    """
+    env = generate_simple_environment
+    env.aircraft["AIR1"].fl = 200.0 - 1e-12
+
+    new_ac = Aircraft(callsign="TEST", lat=1.0 - 50 / 60, lon=0.0, fl=200.0, heading=0, flight_plan=None)
+    assert not check_safe_to_spawn(new_ac, env)
+
+
 def test_different_aircraft_type():
     """
     Test that we can use a custom Aircraft type.
