@@ -144,7 +144,8 @@ class Infinite(
             if we "ramp up", this determines time in seconds between increasing the spawn rate by spawn_rate_increment.
             Default is 300.0.
         spawn_distance_threshold: float
-            Minimum distance in nautical miles for spawning an aircraft behind an existing one
+            Minimum lateral distance in nautical miles between a new aircraft and any aircraft with overlapping level
+            range, when it spawns and for the next 5 minutes if neither starts a turn or changes speed
         spawn_distance_behind_fix: float
             Distance behind starting fix that an aircraft will spawn
         total_time_seconds: float | None
@@ -628,7 +629,8 @@ Creating Infinite Scenario
         speed_range: tuple[float, float]
             Optional, if not set, aircraft speeds are set between 350 and 450 knots.
         spawn_distance_threshold: float
-            Minimum spawn distance from nearest aircraft with overlapping fl range.
+            Minimum lateral distance in nautical miles between a new aircraft and any aircraft with overlapping level
+            range, when it spawns and for the next 5 minutes if neither starts a turn or changes speed.
         spawn_distance_behind_fix: float
             Distance behind starting fix that an aircraft will spawn
         max_spawn_attempts: int
@@ -835,7 +837,8 @@ def check_safe_to_spawn(
     Check if it is safe to spawn a new aircraft given existing aircraft in the environment, and aircraft waiting to be
     added to it.
 
-    Safe = no existing or waiting aircraft are within `spawn_distance_threshold` laterally with level range overlap
+    Safe = no existing or waiting aircraft with level range overlap are within `spawn_distance_threshold` laterally, now
+    or in the next 5 minutes if neither aircraft starts a turn or changes speed
 
     Parameters
     ----------
@@ -843,6 +846,8 @@ def check_safe_to_spawn(
         The new aircraft to be spawned.
     env: Environment
         The existing environment.
+    spawn_distance_threshold: float
+        Minimum lateral distance in nautical miles. Defaults to 10.
     waiting_aircraft: Iterable[Aircraft]
         Aircraft that have been spawned but are not in the environment yet. Defaults to none.
 
@@ -861,21 +866,25 @@ def check_safe_to_spawn(
 
         existing_ac_fl_range = __get_level_range_rounded_to_nearest_10(existing_ac_afl, existing_ac_sfl)
 
-        lateral_distance = new_ac.pos2d().distance(existing_ac.pos2d())
-
         level_overlap = min(new_ac_fl_range) <= max(existing_ac_fl_range) and min(existing_ac_fl_range) <= max(
             new_ac_fl_range
         )
+        if not level_overlap:
+            continue
 
-        # Basic check: do FL ranges overlap within lateral threshold distance?
-        if lateral_distance < spawn_distance_threshold and level_overlap:
-            return False
+        # compare the two every 10 seconds for the next 5 minutes, with any turn the existing aircraft is in completed
+        old_pos2d, old_speed, old_heading = existing_ac.pos2d(), existing_ac.speed_tas, existing_ac.heading
+        if existing_ac.heading_changing_to is not None:
+            old_heading = existing_ac.heading_changing_to
+        new_pos2d, new_speed, new_heading = new_ac.pos2d(), new_ac.speed_tas, new_ac.heading
+        if not old_speed or not new_speed:
+            raise ValueError(f"{existing_ac.callsign} and {new_ac.callsign} must both have a speed")
 
-        # Additional check: want to avoid AC spawning exactly at same level as existing AC
-        # (for this the lateral threshold should be larger)
-        # levels carry rounding error after a climb or descent
-        if math.isclose(new_ac_afl, existing_ac_afl, abs_tol=1e-3) and lateral_distance < 60:
-            return False
+        for hrs in np.linspace(0, 5 / 60, 31):
+            old_future = old_pos2d.forward(old_speed * hrs, old_heading)
+            new_future = new_pos2d.forward(new_speed * hrs, new_heading)
+            if old_future.distance(new_future) < spawn_distance_threshold:
+                return False
 
     return True
 
@@ -904,4 +913,5 @@ def __get_level_range_rounded_to_nearest_10(afl: float, sfl: float, xfl: float |
     else:
         fl_min = min(afl, sfl)
         fl_max = max(afl, sfl)
-    return math.floor(fl_min / 10) * 10, math.ceil(fl_max / 10) * 10
+    # levels carry rounding error after a climb or descent
+    return math.floor(round(fl_min, 3) / 10) * 10, math.ceil(round(fl_max, 3) / 10) * 10

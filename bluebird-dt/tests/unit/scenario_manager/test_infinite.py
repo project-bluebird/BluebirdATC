@@ -5,6 +5,7 @@ from bluebird_dt.airspace_generator.airspace_loader import AirspaceLoader
 from bluebird_dt.core import Action
 from bluebird_dt.core.aircraft import Aircraft
 from bluebird_dt.core.airspace import Airspace
+from bluebird_dt.core.environment import Environment
 from bluebird_dt.core.route import Route
 from bluebird_dt.events import EventHandler
 from bluebird_dt.manager import EnvironmentManager
@@ -384,6 +385,9 @@ def test_check_safe_to_spawn(generate_simple_environment, min_spawn_distance):
     AIR1: lat,lon = (1.0,0.0), FL=200
     """
     env = generate_simple_environment
+    # barely moving, so that only the distance now matters
+    for ac in env.aircraft.values():
+        ac.speed_tas = 1e-6
     # generate 1000 random candidate aircraft between (-1,-1) and (1,1)
     for _ in range(100):
         lat = np.random.random()*2 - 1
@@ -394,33 +398,97 @@ def test_check_safe_to_spawn(generate_simple_environment, min_spawn_distance):
         heading = np.random.randint(0,360)
         a = Aircraft(callsign="TEST",lat=lat,lon=lon,fl=fl,heading=heading, flight_plan=None)
         a.selected_instructions.fl=sfl
+        a.speed_tas = 1e-6
 
         expected_safe = True
         for existing_ac in env.aircraft.values():
             distance = a.pos2d().distance(existing_ac.pos2d())
-            same_fl = a.fl == existing_ac.fl
             overlapping_fl = (
                 (min(a.fl, a.selected_fl) <= max(existing_ac.fl, existing_ac.selected_fl)) and \
                 (max(a.fl, a.selected_fl) >= min(existing_ac.fl, existing_ac.selected_fl))
             )
-            if (distance < 60.) and same_fl:
-                expected_safe = False
-                break
             if (distance < min_spawn_distance) and overlapping_fl:
                 expected_safe = False
                 break
         assert expected_safe == check_safe_to_spawn(a, env, min_spawn_distance)
 
 
-def test_check_safe_to_spawn_level_rounding(generate_simple_environment):
+@pytest.mark.parametrize(
+    "distance,heading,speed,fl,expected_safe",
+    [
+        (50, 180, 400.0, 200.0, False),  # head-on, 10 NM apart in 3 minutes
+        (50, 180, 400.0, 220.0, True),  # head-on, at another level
+        (80, 180, 400.0, 200.0, True),  # head-on, 10 NM apart in just over 5 minutes
+        (12, 0, 400.0, 200.0, True),  # following at the same speed
+        (12, 0, 450.0, 200.0, False),  # catching up, 10 NM apart in under 3 minutes
+        (12, 0, 350.0, 200.0, True),  # falling behind
+    ],
+)
+def test_check_safe_to_spawn_looks_ahead(
+    generate_simple_environment: Environment, distance: int, heading: int, speed: float, fl: float, expected_safe: bool
+):
     """
-    An aircraft should count as at the same level as one whose level is off by rounding error.
+    Test that aircraft are vetoed when they would get too close to another in the next 5 minutes. They spawn
+    `distance` NM away from AIR1, on the side they reach it from with the given heading. AIR1 flies north at 400 kt.
     """
     env = generate_simple_environment
-    env.aircraft["AIR1"].fl = 200.0 - 1e-12
+    existing_ac = env.aircraft["AIR1"]
+    existing_ac.heading = 0
+    existing_ac.speed_tas = 400.0
 
-    new_ac = Aircraft(callsign="TEST", lat=1.0 - 50 / 60, lon=0.0, fl=200.0, heading=0, flight_plan=None)
-    assert not check_safe_to_spawn(new_ac, env)
+    pos = existing_ac.pos2d().forward(distance, heading + 180)
+    new_ac = Aircraft(callsign="TEST", lat=pos.lat, lon=pos.lon, fl=fl, heading=heading, flight_plan=None)
+    new_ac.speed_tas = speed
+    assert check_safe_to_spawn(new_ac, env) == expected_safe
+
+
+@pytest.mark.parametrize("heading,turning_to,expected_safe", [(0, 90, True), (90, 0, False)])
+def test_check_safe_to_spawn_uses_heading_after_turn(
+    generate_simple_environment: Environment, heading: int, turning_to: int, expected_safe: bool
+):
+    """
+    Test that an aircraft in a turn is judged on the heading it is turning to. The new aircraft is 50 NM north of AIR1
+    and flying south, so they only get too close if AIR1 flies north.
+    """
+    env = generate_simple_environment
+    existing_ac = env.aircraft["AIR1"]
+    existing_ac.heading = heading
+    existing_ac.heading_changing_to = turning_to
+    existing_ac.speed_tas = 400.0
+
+    pos = existing_ac.pos2d().forward(50, 0)
+    new_ac = Aircraft(callsign="TEST", lat=pos.lat, lon=pos.lon, fl=200.0, heading=180, flight_plan=None)
+    new_ac.speed_tas = 400.0
+    assert check_safe_to_spawn(new_ac, env) == expected_safe
+
+
+@pytest.mark.parametrize("error", [-1e-12, 1e-12])
+@pytest.mark.parametrize("fl,expected_safe", [(190.0, True), (200.0, False), (210.0, True)])
+def test_check_safe_to_spawn_level_rounding(
+    generate_simple_environment: Environment, error: float, fl: float, expected_safe: bool
+):
+    """
+    An aircraft whose level is off by rounding error should count as at that level, and not at the ones next to it.
+    """
+    env = generate_simple_environment
+    existing_ac = env.aircraft["AIR1"]
+    existing_ac.fl = 200.0 + error
+    existing_ac.selected_instructions.fl = 200
+
+    new_ac = Aircraft(callsign="TEST", lat=1.0, lon=0.0, fl=fl, heading=0, flight_plan=None)
+    new_ac.speed_tas = 400.0
+    assert check_safe_to_spawn(new_ac, env) == expected_safe
+
+
+@pytest.mark.parametrize("speed", [None, 0.0])
+def test_check_safe_to_spawn_without_speed(generate_simple_environment: Environment, speed: float | None):
+    """
+    Test that an aircraft without a speed raises an error.
+    """
+    new_ac = Aircraft(callsign="TEST", lat=1.0, lon=0.0, fl=200.0, heading=0, flight_plan=None)
+    new_ac.speed_tas = speed
+    with pytest.raises(ValueError, match="must both have a speed"):
+        check_safe_to_spawn(new_ac, generate_simple_environment)
 
 
 def test_different_aircraft_type():
