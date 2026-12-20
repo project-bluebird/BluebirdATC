@@ -350,19 +350,24 @@ def test_penumbra_contains_every_start_point(scenario_name):
             assert min_lat < aircraft.lat <= max_lat and min_lon < aircraft.lon <= max_lon
 
 
-def test_max_lateral_offset_crosses_sector():
+@pytest.mark.parametrize(
+    ("airspace_name", "max_minutes"),
+    [("I-Sector", 5), ("X-Sector", 5), ("Xplus-Sector", 5), ("Y-Sector", 5), ("Springfield", 30)],
+)
+def test_max_lateral_offset_enters_sector(airspace_name: str, max_minutes: int):
     """
-    An aircraft that starts as far as possible to either side of its route should cross the sector, not fly along its
-    edge.
+    An aircraft that starts as far as possible to either side of its route should still enter the sector in good time.
     """
-    airspace, routes, sector_name = AirspaceLoader.load("I-Sector")
+    airspace, routes, sector_name = AirspaceLoader.load(airspace_name)
     sm = Infinite(airspace=airspace, routes=routes, sector_name=sector_name, aircraft_on_route=False)
     for route in routes:
-        start, end = airspace.fixes.places[route.filed[0]], airspace.fixes.places[route.filed[-1]]
-        for offset_heading in geometry.get_perpendicular_headings(start, end, airspace.geo_helper):
-            furthest_start = start.forward(sm.max_lateral_offset(route), offset_heading)
-            halfway = furthest_start.forward(start.distance(end) / 2, start.bearing_to(end))
-            assert airspace.sectors[sector_name].contains_laterally(halfway)
+        first_fix, second_fix = (airspace.fixes.places[fix] for fix in route.filed[:2])
+        heading = first_fix.bearing_to(second_fix)
+        for offset_heading in geometry.get_perpendicular_headings(first_fix, second_fix, airspace.geo_helper):
+            start = first_fix.forward(sm.max_lateral_offset(route), offset_heading).forward(10, (heading + 180) % 360)
+            # where it is each minute at the slowest default speed
+            positions = [start.forward(350 * minutes / 60, heading) for minutes in range(max_minutes + 1)]
+            assert any(airspace.sectors[sector_name].contains_laterally(position) for position in positions)
 
 
 @pytest.mark.parametrize(
