@@ -442,6 +442,26 @@ def test_check_safe_to_spawn_looks_ahead(
     assert check_safe_to_spawn(new_ac, env) == expected_safe
 
 
+@pytest.mark.parametrize("heading,turning_to,expected_safe", [(0, 90, True), (90, 0, False)])
+def test_check_safe_to_spawn_uses_heading_after_turn(
+    generate_simple_environment: Environment, heading: int, turning_to: int, expected_safe: bool
+):
+    """
+    Test that an aircraft in a turn is judged on the heading it is turning to. The new aircraft is 50 NM north of AIR1
+    and flying south, so they only get too close if AIR1 flies north.
+    """
+    env = generate_simple_environment
+    existing_ac = env.aircraft["AIR1"]
+    existing_ac.heading = heading
+    existing_ac.heading_changing_to = turning_to
+    existing_ac.speed_tas = 400.0
+
+    pos = existing_ac.pos2d().forward(50, 0)
+    new_ac = Aircraft(callsign="TEST", lat=pos.lat, lon=pos.lon, fl=200.0, heading=180, flight_plan=None)
+    new_ac.speed_tas = 400.0
+    assert check_safe_to_spawn(new_ac, env) == expected_safe
+
+
 @pytest.mark.parametrize("error", [-1e-12, 1e-12])
 @pytest.mark.parametrize("fl,expected_safe", [(190.0, True), (200.0, False), (210.0, True)])
 def test_check_safe_to_spawn_level_rounding(

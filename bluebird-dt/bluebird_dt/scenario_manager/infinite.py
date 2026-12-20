@@ -145,7 +145,7 @@ class Infinite(
             Default is 300.0.
         spawn_distance_threshold: float
             Minimum lateral distance in nautical miles between a new aircraft and any aircraft with overlapping level
-            range, when it spawns and for the next 5 minutes if neither turns or changes speed
+            range, when it spawns and for the next 5 minutes if neither starts a turn or changes speed
         spawn_distance_behind_fix: float
             Distance behind starting fix that an aircraft will spawn
         total_time_seconds: float | None
@@ -630,7 +630,7 @@ Creating Infinite Scenario
             Optional, if not set, aircraft speeds are set between 350 and 450 knots.
         spawn_distance_threshold: float
             Minimum lateral distance in nautical miles between a new aircraft and any aircraft with overlapping level
-            range, when it spawns and for the next 5 minutes if neither turns or changes speed.
+            range, when it spawns and for the next 5 minutes if neither starts a turn or changes speed.
         spawn_distance_behind_fix: float
             Distance behind starting fix that an aircraft will spawn
         max_spawn_attempts: int
@@ -838,7 +838,7 @@ def check_safe_to_spawn(
     added to it.
 
     Safe = no existing or waiting aircraft with level range overlap are within `spawn_distance_threshold` laterally, now
-    or in the next 5 minutes if neither aircraft turns or changes speed
+    or in the next 5 minutes if neither aircraft starts a turn or changes speed
 
     Parameters
     ----------
@@ -872,16 +872,18 @@ def check_safe_to_spawn(
         if not level_overlap:
             continue
 
-        # a is the existing aircraft and b the new one, compared every 10 seconds for the next 5 minutes
-        a_pos2d, a_speed, a_heading = existing_ac.pos2d(), existing_ac.speed_tas, existing_ac.heading
-        b_pos2d, b_speed, b_heading = new_ac.pos2d(), new_ac.speed_tas, new_ac.heading
-        if not a_speed or not b_speed:
+        # compare the two every 10 seconds for the next 5 minutes, with any turn the existing aircraft is in completed
+        old_pos2d, old_speed, old_heading = existing_ac.pos2d(), existing_ac.speed_tas, existing_ac.heading
+        if existing_ac.heading_changing_to is not None:
+            old_heading = existing_ac.heading_changing_to
+        new_pos2d, new_speed, new_heading = new_ac.pos2d(), new_ac.speed_tas, new_ac.heading
+        if not old_speed or not new_speed:
             raise ValueError(f"{existing_ac.callsign} and {new_ac.callsign} must both have a speed")
 
         for hrs in np.linspace(0, 5 / 60, 31):
-            a_future = a_pos2d.forward(a_speed * hrs, a_heading)
-            b_future = b_pos2d.forward(b_speed * hrs, b_heading)
-            if a_future.distance(b_future) < spawn_distance_threshold:
+            old_future = old_pos2d.forward(old_speed * hrs, old_heading)
+            new_future = new_pos2d.forward(new_speed * hrs, new_heading)
+            if old_future.distance(new_future) < spawn_distance_threshold:
                 return False
 
     return True
