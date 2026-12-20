@@ -1,6 +1,7 @@
 import pytest
 
-from bluebird_dt.airspace_generator import SectorI, SectorX, SectorXPlus, SectorY
+from bluebird_dt.airspace_generator import SectorI, SectorX, SectorXPlus, SectorY, TwoSectors
+from bluebird_dt.core.coordination import CoordinationsManager
 
 
 @pytest.mark.parametrize(
@@ -144,3 +145,14 @@ def test_sector_xplus_route_filtering_by_turn_angle():
     _, routes_strict = SectorXPlus(max_turn_angle_deg=10).generate_airspace()
 
     assert len(routes_strict) < len(routes_default)
+
+
+@pytest.mark.parametrize("sector,boundary_fixes", [("sector_1", ("ABYSS", "DEMON")), ("sector_2", ("WITCH", "ABYSS"))])
+def test_two_sectors_every_route_crosses_both(sector: str, boundary_fixes: tuple[str, str]):
+    """
+    Test that both routes enter and leave each sector, in opposite directions, and cross the border between them.
+    """
+    airspace, (northbound, southbound) = TwoSectors(20, 60, (200, 300)).generate_airspace()
+
+    assert CoordinationsManager.find_entry_exit_fixes(airspace, northbound, sector) == boundary_fixes
+    assert CoordinationsManager.find_entry_exit_fixes(airspace, southbound, sector) == boundary_fixes[::-1]

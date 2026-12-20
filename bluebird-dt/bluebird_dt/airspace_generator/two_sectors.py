@@ -1,6 +1,6 @@
 from copy import deepcopy
 
-from shapely.affinity import rotate, translate
+from shapely.affinity import translate
 from shapely.geometry import Point, Polygon
 from typing_extensions import override
 
@@ -11,7 +11,7 @@ from bluebird_dt.utility.geo_helper import GeoHelper
 
 class TwoSectors(AirspaceGenerator):
     """
-    Generates and airspace with two square sectors side by side
+    Generates an airspace with two I-shaped sectors end to end, so that every route crosses both
     """
 
     width: float
@@ -65,27 +65,20 @@ class TwoSectors(AirspaceGenerator):
         polygon2 = deepcopy(polygon1)
 
         # Transpose both polygons so the origin is at their boundary
-        polygon1 = translate(polygon1, yoff=self.width * 0.5)
-        polygon2 = translate(polygon2, yoff=self.width * -0.5)
+        polygon1 = translate(polygon1, xoff=self.height * 0.5)
+        polygon2 = translate(polygon2, xoff=self.height * -0.5)
 
         sectors = {
             "sector_1": Sector([Volume.from_shapely_polygon(polygon1, self.fl_limits, geo_helper=geo_helper)]),
             "sector_2": Sector([Volume.from_shapely_polygon(polygon2, self.fl_limits, geo_helper=geo_helper)]),
         }
 
-        alpha = 45
-        rotation_origin = (0, 0)
-
         fixes_shapely_dict = {
             "ABYSS": Point(0, 0),
-            "DEMON": rotate(Point(self.height * 0.25, 0), alpha, rotation_origin),
-            "SANTA": rotate(Point(self.height * 0.35, 0), alpha, rotation_origin),
-            "GATES": rotate(Point(self.height * 0.25, 0), -alpha, rotation_origin),
-            "SIN": rotate(Point(self.height * 0.35, 0), -alpha, rotation_origin),
-            "WITCH": rotate(Point(-self.height * 0.25, 0), alpha, rotation_origin),
-            "SIREN": rotate(Point(-self.height * 0.35, 0), alpha, rotation_origin),
-            "HAUNT": rotate(Point(-self.height * 0.25, 0), -alpha, rotation_origin),
-            "LIMBO": rotate(Point(-self.height * 0.35, 0), -alpha, rotation_origin),
+            "DEMON": Point(self.height, 0),
+            "SANTA": Point(self.height * 1.15, 0),
+            "WITCH": Point(-self.height, 0),
+            "SIREN": Point(-self.height * 1.15, 0),
         }
 
         # now translate the points to the correct position using the inverse projection
@@ -93,17 +86,7 @@ class TwoSectors(AirspaceGenerator):
 
         routes = [
             Route(["SIREN", "WITCH", "ABYSS", "DEMON", "SANTA"]),
-            Route(["SIREN", "WITCH", "ABYSS", "GATES", "SIN"]),
-            Route(["SIREN", "WITCH", "ABYSS", "HAUNT", "LIMBO"]),
-            Route(["LIMBO", "HAUNT", "ABYSS", "GATES", "SIN"]),
-            Route(["LIMBO", "HAUNT", "ABYSS", "DEMON", "SANTA"]),
-            Route(["LIMBO", "HAUNT", "ABYSS", "WITCH", "SIREN"]),
-            Route(["SIN", "GATES", "ABYSS", "HAUNT", "LIMBO"]),
-            Route(["SIN", "GATES", "ABYSS", "DEMON", "SANTA"]),
-            Route(["SIN", "GATES", "ABYSS", "WITCH", "SIREN"]),
             Route(["SANTA", "DEMON", "ABYSS", "WITCH", "SIREN"]),
-            Route(["SANTA", "DEMON", "ABYSS", "GATES", "SIN"]),
-            Route(["SANTA", "DEMON", "ABYSS", "HAUNT", "LIMBO"]),
         ]
 
         return Airspace(sectors, fixes), routes
