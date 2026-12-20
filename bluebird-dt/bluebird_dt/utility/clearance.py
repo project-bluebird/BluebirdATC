@@ -656,15 +656,12 @@ def altitude_phraseology(altitude_ft: int) -> str:
 
 def beautify_callsign(callsign: str) -> str:
     """
-    Abbreviates or reads out callsign
+    Read out a callsign in full, with the operator's name for an airline callsign: three letters, then a digit
     """
+    callsign = callsign.replace("-", "")
 
-    if callsign[0] == "N" and callsign[1] in "0123456789":
-        callsign = "N" + callsign[-3:]
-    elif callsign[0:3] in operators:
-        return operators[callsign[0:3]][0] + "".join(" " + phonetic[character] for character in callsign[3:])
-    elif not re.search(r"[A-Z]{3}[0-9]{1,4}[A-Z]*", callsign):
-        callsign = callsign[0] + callsign[-2:]
+    if re.match(r"[A-Z]{3}[0-9]", callsign) and callsign[:3] in operators:
+        return f"{operators[callsign[:3]][0]} {spell_phonetically(callsign[3:])}"
 
     return spell_phonetically(callsign)
 

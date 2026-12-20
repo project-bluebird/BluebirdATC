@@ -305,11 +305,14 @@ def test_beautify_callsign():
     """
     Verify that callsigns are beautfied correctly. Test each beautification rule.
     """
-    assert beautify_callsign("N12345") == "november tree four five"
+    assert beautify_callsign("N12345") == "november wun too tree four five"
     assert beautify_callsign("MAS3578") == "Malaysian tree five seven eight"
     assert beautify_callsign("AAL123") == "American wun too tree"
-    assert beautify_callsign("ET6789") == "echo eight niner"
+    assert beautify_callsign("ET6789") == "echo tango six seven eight niner"
     assert beautify_callsign("ZZZ123") == "zulu zulu zulu wun too tree"
+    assert beautify_callsign("AIR-01") == "alpha india romeo zero wun"
+    # a registration that starts with an operator's code
+    assert beautify_callsign("GAFCD") == "golf alpha foxtrot charlie delta"
 
 
 def test_shortest_heading_direction_left_and_right():
