@@ -617,11 +617,7 @@ def heading_phraseology(heading: float) -> str:
     """
     Read out a heading digit by digit: CAP 413 never uses "hundred" for headings
     """
-    # Values come from HMI as floats - change to int before formatting. A heading of 000 is read as 360.
-    value_string = f"{int(heading) % 360:03d}"
-    if value_string == "000":
-        value_string = "360"
-
+    value_string = f"{int(heading) % 360 or 360:03d}"
     suffix = " degrees" if value_string[-1] == "0" else ""
 
     return spell_phonetically(value_string) + suffix
@@ -697,17 +693,9 @@ def route_direct_phraseology(value: ActionValueType, on_route: bool) -> list[str
     """
     Clearance parts for route_direct_to, naming the fix or fixes
     """
-    if isinstance(value, str):
-        fix: str = WAYPOINTS.get(value, value)
-
-    elif isinstance(value, list):
-        fix = ", ".join(WAYPOINTS.get(v, str(v)) for v in value)
-
-    else:
-        # Values other than strings or lists can still be converted
-        fix = str(value)
-
-    return ["route direct", fix] if on_route else ["resume own navigation", fix]
+    fixes = value if isinstance(value, list) else [str(value)]
+    names = ", ".join(WAYPOINTS.get(fix, str(fix)) for fix in fixes)
+    return ["route direct" if on_route else "resume own navigation", names]
 
 
 def text_phraseology(action: Action, environment: Environment) -> ClearanceAndResponse:

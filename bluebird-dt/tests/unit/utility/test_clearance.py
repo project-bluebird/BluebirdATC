@@ -546,7 +546,6 @@ def test_float_flight_level_by_fix(env: Environment):
             )
 
 def test_round_hundred_heading_clearance(env: Environment):
-    # CAP 413 never reads a heading with "hundred"
     action = Action("AIR0", "change_heading_to", 300)
 
     assert_action_voice_and_text(
@@ -570,12 +569,10 @@ def test_change_heading_to_by_direction_clearance(env: Environment):
             env,
             )
 
-    # "shortest" is read out as the direction of the shorter turn
     action = Action("AIR0", "change_heading_to_by_direction", (5, "shortest"))
     voice = voice_phraseology(action, env)
     assert voice.clearance == "alpha india romeo zero turn right heading zero zero five"
 
-    # headings outside [0, 360) are read as the heading flown
     action = Action("AIR0", "change_heading_to_by_direction", (-5, "left"))
     voice = voice_phraseology(action, env)
     assert voice.clearance == "alpha india romeo zero turn left heading tree five five"
@@ -589,7 +586,6 @@ def test_squawk_voice_clearance(env: Environment, caplog: pytest.LogCaptureFixtu
         voice = voice_phraseology(Action("AIR0", "set_squawk", "0021"), env)
         assert voice.clearance == "alpha india romeo zero squawk zero zero too wun"
 
-        # whole thousands are read as "(number) thousand"
         voice = voice_phraseology(Action("AIR0", "set_squawk", 7000), env)
         assert voice.clearance == "alpha india romeo zero squawk seven thousand"
 
