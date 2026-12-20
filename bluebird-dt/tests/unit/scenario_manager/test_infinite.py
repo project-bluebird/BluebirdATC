@@ -10,6 +10,7 @@ from bluebird_dt.events import EventHandler
 from bluebird_dt.manager import EnvironmentManager
 from bluebird_dt.scenario_manager.infinite import Infinite, check_safe_to_spawn
 from bluebird_dt.simulator import Simulator
+from bluebird_dt.utility import geometry
 
 
 class ScriptedPoisson:
@@ -350,6 +351,26 @@ def test_penumbra_contains_every_start_point(scenario_name):
 
 
 @pytest.mark.parametrize(
+    ("airspace_name", "max_minutes"),
+    [("I-Sector", 5), ("X-Sector", 5), ("Xplus-Sector", 5), ("Y-Sector", 5), ("Springfield", 30)],
+)
+def test_max_lateral_offset_enters_sector(airspace_name: str, max_minutes: int):
+    """
+    An aircraft that starts as far as possible to either side of its route should still enter the sector in good time.
+    """
+    airspace, routes, sector_name = AirspaceLoader.load(airspace_name)
+    sm = Infinite(airspace=airspace, routes=routes, sector_name=sector_name, aircraft_on_route=False)
+    for route in routes:
+        first_fix, second_fix = (airspace.fixes.places[fix] for fix in route.filed[:2])
+        heading = first_fix.bearing_to(second_fix)
+        for offset_heading in geometry.get_perpendicular_headings(first_fix, second_fix, airspace.geo_helper):
+            start = first_fix.forward(sm.max_lateral_offset(route), offset_heading).forward(10, (heading + 180) % 360)
+            # where it is each minute at the slowest default speed
+            positions = [start.forward(350 * minutes / 60, heading) for minutes in range(max_minutes + 1)]
+            assert any(airspace.sectors[sector_name].contains_laterally(position) for position in positions)
+
+
+@pytest.mark.parametrize(
     "min_spawn_distance",
     [
         5., 10., 20.
@@ -376,8 +397,6 @@ def test_check_safe_to_spawn(generate_simple_environment, min_spawn_distance):
 
         expected_safe = True
         for existing_ac in env.aircraft.values():
-            if existing_ac.current_sector == "background":
-                continue
             distance = a.pos2d().distance(existing_ac.pos2d())
             same_fl = a.fl == existing_ac.fl
             overlapping_fl = (
@@ -391,6 +410,18 @@ def test_check_safe_to_spawn(generate_simple_environment, min_spawn_distance):
                 expected_safe = False
                 break
         assert expected_safe == check_safe_to_spawn(a, env, min_spawn_distance)
+
+
+def test_check_safe_to_spawn_level_rounding(generate_simple_environment):
+    """
+    An aircraft should count as at the same level as one whose level is off by rounding error.
+    """
+    env = generate_simple_environment
+    env.aircraft["AIR1"].fl = 200.0 - 1e-12
+
+    new_ac = Aircraft(callsign="TEST", lat=1.0 - 50 / 60, lon=0.0, fl=200.0, heading=0, flight_plan=None)
+    assert not check_safe_to_spawn(new_ac, env)
+
 
 def test_different_aircraft_type():
     """
