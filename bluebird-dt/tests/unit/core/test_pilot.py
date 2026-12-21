@@ -217,8 +217,8 @@ def test_receive_check_process_single_action(generate_simple_environment):
     assert aircraft.selected_fl == aircraft.selected_instructions.fl
 
     # SPEED
-    # own speed on mach
-    new_action = Action(callsign, "change_mach_to", None)
+    # set mach
+    new_action = Action(callsign, "change_mach_to", 0.78)
     ignored_actions = pilot.receive_actions([new_action], environment)
 
     assert len(ignored_actions) == 0
@@ -234,8 +234,8 @@ def test_receive_check_process_single_action(generate_simple_environment):
     # Process action. Check that the Aircraft attributes are modified correctly
     pilot.process_actions(environment)
     assert len(pilot.action_queue) == 0
-    assert aircraft.cleared_instructions.mach is None
-    assert aircraft.selected_instructions.mach is None
+    assert aircraft.cleared_instructions.mach == 0.78
+    assert aircraft.selected_instructions.mach == 0.78
     assert aircraft.cleared_instructions.cas == 270
     assert aircraft.selected_instructions.cas == 270
 
