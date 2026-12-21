@@ -374,7 +374,22 @@ class Action(Comparison, typing.Generic[TSector]):
         ... }''')
         """
 
-        data = json.loads(s)
+        return Action.from_dict(json.loads(s))
+
+    @staticmethod
+    def from_dict(data: dict[str, typing.Any]) -> Action:
+        """
+        Construct a new instance from a dictionary.
+
+        Parameters
+        ----------
+        data: dict[str, Any]
+            A dictionary representation of an Action, as returned by `data`.
+
+        Returns
+        --------
+        Action
+        """
 
         # json does not know about tuples and converts them to lists, so we need to convert them back
         kind = data["kind"]
@@ -383,22 +398,22 @@ class Action(Comparison, typing.Generic[TSector]):
         if "level_by_fix" in kind or kind == "change_heading_to_by_direction":
             value = tuple(value)
 
-        voice_representation: str | None = data.get("voice_representation", None)
-        text_representation: str | None = data.get("text_representation", None)
+        voice_representation: str | None = data.get("voice_representation")
+        text_representation: str | None = data.get("text_representation")
 
         return Action(
             callsign=data["callsign"],
             kind=data["kind"],
             value=value,
             # optional
-            agent=data.get("agent", None),
+            agent=data.get("agent"),
             voice_representation=(
                 None if voice_representation is None else ClearanceAndResponse.model_validate(voice_representation)
             ),
             text_representation=(
                 None if text_representation is None else ClearanceAndResponse.model_validate(text_representation)
             ),
-            sector=data.get("sector", None),
+            sector=data.get("sector"),
         )
 
     def data(self) -> dict[str, typing.Any]:
