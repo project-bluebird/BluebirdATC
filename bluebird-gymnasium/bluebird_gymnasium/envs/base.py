@@ -588,17 +588,10 @@ class BaseEnv(gym.Env):
             the name of the current sector that the aircraft located.
         """
 
-        airspace_sectors = list(self.simulator_env.airspace.sectors.keys())
-        if len(airspace_sectors) == 1:  # noqa: SIM108
-            _sectors = [
-                self.active_airspace_sector,
-                SECTOR_BACKGROUND,
-            ]
-
-            # below should also be correct.
-            # _sectors = airspace_sectors.copy() + [SECTOR_BACKGROUND,]
-        else:  # > 1 sectors
-            _sectors = airspace_sectors
+        # an aircraft is in one of the airspace's sectors, or in background (outside
+        # every simulated sector, or outcommed). this holds whether the airspace has
+        # one sector or several: the simulator outcomms aircraft to background either way.
+        _sectors = [*self.simulator_env.airspace.sectors.keys(), SECTOR_BACKGROUND]
 
         _sector = self.simulator_env.aircraft[callsign].current_sector
         if _sector not in _sectors:
@@ -659,13 +652,23 @@ class BaseEnv(gym.Env):
 
         return ignore_aircraft, bkgnd
 
-    def _is_background_traffic(self, callsign: str, entry_coord: Coordination | None) -> bool:  # noqa: ARG002
-        """Check if an aircraft is a background traffic."""
+    def _is_background_traffic(self, callsign: str, entry_coord: Coordination | None) -> bool:
+        """Check if an aircraft is a background traffic.
 
-        # False by default, as is the case for artificial sectors
-        # (i.e., X, Y and I sectors; and also springfield sector).
+        In an airspace with a single sector (e.g. the artificial X, Y and I sectors, or
+        SimpleSpringfield), every aircraft is expected to be coordinated into the active
+        sector, so no aircraft is background traffic.
 
-        return False
+        In an airspace with several sectors (e.g. the full Springfield), an aircraft that
+        has no entry coordination into the active sector, and is not currently in it, is
+        traffic in (or passing between) the other sectors: background traffic.
+        """
+
+        if len(self.simulator_env.airspace.sectors) == 1:
+            return False
+
+        curr_sector = self.simulator_env.aircraft[callsign].current_sector
+        return entry_coord is None and curr_sector != self.active_airspace_sector
 
     def _get_retracking_list(self) -> list[str]:
         """Check if any archived aircraft needs to be reactivated.
