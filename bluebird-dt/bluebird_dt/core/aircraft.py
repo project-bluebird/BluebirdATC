@@ -8,7 +8,7 @@ from enum import Enum
 
 import typing_extensions
 
-from bluebird_dt.core.action import Action
+from bluebird_dt.core.action import Action, HoldState
 from bluebird_dt.core.flight_plan import FlightPlan
 from bluebird_dt.core.pilot import Pilot
 from bluebird_dt.core.pos2d import Pos2D
@@ -660,12 +660,14 @@ class Aircraft(Comparison):
         aircraft.cleared_instructions = cleared_instructions
         aircraft.selected_instructions = selected_instructions
 
-        aircraft.predictor_params = {}
-        if "predictor_params" in data:
-            for param_name, param_value in data["predictor_params"].items():
-                aircraft.predictor_params[param_name] = param_value
+        aircraft.predictor_params = Aircraft.predictor_params_from_data(data.get("predictor_params", {}))
 
         return aircraft
+
+    @staticmethod
+    def predictor_params_from_data(data: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        """Predictor parameters from their data, restoring an active hold's state."""
+        return {name: HoldState.model_validate(value) if name == "hold" else value for name, value in data.items()}
 
     @staticmethod
     def load(filename: str) -> Aircraft:

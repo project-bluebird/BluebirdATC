@@ -1132,11 +1132,18 @@ class Airspace(Comparison):
             )
             route_fixes = [fix for fix in route_fixes if fix not in unknown_fixes]
 
+        # drop fixes at the same location as the fix before them, as the legs between them have no length, e.g. a
+        # repeated fix (["EGUN", "EGUN"] when the origin and destination is the same airport) or an airport on its
+        # route's last fix
+        route_fixes = [
+            fix
+            for i, fix in enumerate(route_fixes)
+            if i == 0 or not np.array_equal(all_fixes[fix].location, all_fixes[route_fixes[i - 1]].location)
+        ]
+
         # special case: the route has only one fix. Either the aircraft is near the end of its route
         # or this can occur in real-world data.
-        # also use set, to account for real-world cases where the route is just the origin and destination, when
-        # the origin and destination is the same airport, e.g. route_fixes = ["EGUN", "EGUN"]
-        if len(set(route_fixes)) == 1:
+        if len(route_fixes) == 1:
             fix = route_fixes[0]
             distance_to_fix = aircraft.pos2d().distance(all_fixes[fix])
 

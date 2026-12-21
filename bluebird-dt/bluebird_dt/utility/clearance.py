@@ -8,6 +8,7 @@ from bluebird_dt.core import (
     ClearanceAndResponse,
     Environment,
     FlightPlan,
+    HoldParameters,
     Route,
 )
 from bluebird_dt.core.action import ActionValueType
@@ -813,6 +814,13 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
         case "route_direct_to":
             clearance_parts.extend(route_direct_phraseology(value, aircraft.cleared_instructions.on_route))
 
+        case "route_direct_to,hold_at_fix":
+            assert isinstance(value, HoldParameters)
+            minutes = f"{value.outbound_time_s / 60.0:g}"
+            clearance_parts.extend(
+                ["hold at", value.fix, value.turn_direction, "hand", "outbound time", minutes, "minutes"]
+            )
+
         case "change_cas_to":
             clearance_parts.extend(["fly speed", str(value), "knots"])
 
@@ -951,6 +959,13 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
 
         case "route_direct_to":
             clearance_parts.extend(route_direct_phraseology(value, aircraft.cleared_instructions.on_route))
+
+        case "route_direct_to,hold_at_fix":
+            assert isinstance(value, HoldParameters)
+            minutes = f"{value.outbound_time_s / 60.0:g}"
+            clearance_parts.extend(
+                ["hold at", value.fix, value.turn_direction, "hand", "outbound time", minutes, "minutes"]
+            )
 
         case "change_cas_to":
             clearance_parts.extend(["speed", spell_phonetically(str(value)), "knots"])
