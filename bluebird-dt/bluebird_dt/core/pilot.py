@@ -432,7 +432,7 @@ class Pilot:
             QueueItem(
                 receipt_time=item["receipt_time"],
                 process_time=item["process_time"],
-                action=Action.from_json(json.dumps(item["action"])),
+                action=Action.from_dict(item["action"]),
             )
             for item in items
         ]
@@ -463,7 +463,23 @@ class Pilot:
         >>>     '''
         """
 
-        data = json.loads(s)
+        return cls.from_dict(json.loads(s))
+
+    @classmethod
+    def from_dict(cls, data: dict[str, typing.Any]) -> Pilot:
+        """
+        Construct a new instance from a dictionary.
+
+        Parameters
+        ----------
+        data: dict[str, Any]
+            A dictionary representation of a Pilot, as returned by `data`.
+
+        Returns
+        --------
+        Pilot
+        """
+
         callsign = data["callsign"]
         pilot_class = cls
         return pilot_class(callsign)

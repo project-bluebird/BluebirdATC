@@ -126,20 +126,35 @@ class Sector(Comparison):
         >>> )
         """
 
-        data = json.loads(s)
+        return Sector.from_dict(json.loads(s))
 
-        volumes = [Volume.from_json(json.dumps(volume)) for volume in data["volumes"]]
+    @staticmethod
+    def from_dict(data: dict[str, typing.Any]) -> Sector:
+        """
+        Construct a new instance from a dictionary.
+
+        Parameters
+        ----------
+        data: dict[str, Any]
+            A dictionary representation of a Sector, as returned by `data`.
+
+        Returns
+        --------
+        Sector
+        """
+
+        volumes = [Volume.from_dict(volume) for volume in data["volumes"]]
         area_of_responsibility = (
-            [Volume.from_json(json.dumps(volume)) for volume in data["area_of_responsibility"]]
-            if data.get("area_of_responsibility", None) is not None
+            [Volume.from_dict(volume) for volume in data["area_of_responsibility"]]
+            if data.get("area_of_responsibility") is not None
             else None
         )
 
-        if data.get("conditional_volume_dict", None) is None:
+        if data.get("conditional_volume_dict") is None:
             conditional_volume_dict = None
         else:
             conditional_volume_dict = {
-                pair_string: Volume.from_json(json.dumps(volume_data))
+                pair_string: Volume.from_dict(volume_data)
                 for pair_string, volume_data in data["conditional_volume_dict"].items()
             }
 
