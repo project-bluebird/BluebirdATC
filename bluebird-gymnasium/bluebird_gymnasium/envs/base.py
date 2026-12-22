@@ -67,6 +67,7 @@ from bluebird_gymnasium.utils.simulator_utils import (
     infer_aircraft_speed,
     predict_trajectory,
     prev_next_fixes,
+    route_exit_leg,
 )
 from bluebird_gymnasium.utils.types import (
     ACPositionInfo,
@@ -1098,6 +1099,9 @@ class BaseEnv(gym.Env):
         self.ac_tracker[callsign].sector_entry_pos = entry_pos
         self.ac_tracker[callsign].sector_exit_pos = exit_pos
         self.ac_tracker[callsign].sector_exit_window = exit_window
+        self.ac_tracker[callsign].sector_exit_leg = route_exit_leg(
+            exit_pos, exit_window, aircraft.flight_plan.route.filed, airspace
+        )
         self.ac_tracker[callsign].sector_entry_timestep = self.timestep
 
         return
@@ -1275,6 +1279,8 @@ class BaseEnv(gym.Env):
             self.ac_tracker[callsign].sector_exit_pos,
             self.ac_tracker[callsign].exit_coords[self.active_airspace_sector].fl,
             self.ac_tracker[callsign].pos_at_last_route_direct,
+            exit_window=self.ac_tracker[callsign].sector_exit_window,
+            exit_leg=self.ac_tracker[callsign].sector_exit_leg,
         )
         self.ac_tracker[callsign].linear_dist_to_exit = ret[0]
         self.ac_tracker[callsign].track_dist_to_exit_fr = ret[1]
@@ -3234,6 +3240,8 @@ class BaseEnv(gym.Env):
                 ret["tracked_state"][k] = v.__str__()
             elif k == "sector_exit_window":
                 ret["tracked_state"][k] = [pos.__str__() for pos in v]
+            elif k == "sector_exit_leg" and v is not None:
+                ret["tracked_state"][k] = {**v._asdict(), "inside_pos": v.inside_pos.__str__()}
             elif k == "future_trajectory":
                 # ret["tracked_state"][k] = [pos4d.__str__() for pos4d in v]
                 # skip it for now. # NOTE

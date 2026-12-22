@@ -10,7 +10,9 @@ from bluebird_gymnasium.envs import ViewType
 from bluebird_gymnasium.envs.base import BaseEnv
 from bluebird_gymnasium.envs.sector_x import SectorXEnv
 from bluebird_gymnasium.envs.sector_xplus import SectorXPlusEnv
+from bluebird_gymnasium.rewards.climb_descent import _exit_window, _get_relevant_data
 from bluebird_gymnasium.utils.geo_utils import crossed_exit_window
+from bluebird_gymnasium.utils.simulator_utils import basic_distances
 from bluebird_gymnasium.utils.types import PositionStatus
 
 NOOP = 0  # centralised view: no action on any aircraft
@@ -184,3 +186,18 @@ def test_aircraft_turning_away_just_before_gate_is_out_sector() -> None:
     # turn parallel to the sector boundary, towards the side of the airway
     env.simulator_env.aircraft[callsign].heading = (outbound + 90.0) % 360
     assert _run_until_archived(env, callsign) == PositionStatus.OUT_SECTOR
+
+
+def test_vertical_reward_fallback_matches_tracker() -> None:
+    """Without tracker data, the vertical rewards compute the same distance to exit as the tracker."""
+    env = _get_env_instance(SectorXPlusEnv, num_aircraft=5)
+    env.reset(seed=0)
+    for _ in range(20):
+        env.step(NOOP)
+    sector = env.active_airspace_sector
+    for callsign, tracker in env.ac_tracker.items():
+        _, exit_fl, exit_pos = _get_relevant_data(None, callsign, env.simulator_env, sector)
+        exit_window = _exit_window(env.simulator_env, callsign, sector, env.exit_window_width)
+        aircraft = env.simulator_env.aircraft[callsign]
+        ret = basic_distances(aircraft, env.simulator_env.airspace, exit_pos, exit_fl, exit_window=exit_window)
+        assert ret[2] == pytest.approx(tracker.track_dist_to_exit_cr, abs=0.01)
