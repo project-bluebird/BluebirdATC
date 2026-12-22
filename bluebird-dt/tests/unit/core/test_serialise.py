@@ -1,3 +1,4 @@
+import copy
 import json
 
 import numpy as np
@@ -118,6 +119,7 @@ def check_lists_equal(list_1, list_2):
 # populate the parameters for the tests
 params_json = [(class_str, class_type, "json") for class_str, class_type in class_dict.items()]
 params_instance = [(class_str, class_type, "inst") for class_str, class_type in class_dict.items()]
+params_dict = [params for params in params_instance if hasattr(params[1], "from_dict")]
 
 
 @pytest.mark.parametrize("build_random_full_instance_or_json_list", params_json, indirect=True)
@@ -179,3 +181,31 @@ def test_deserialisation(build_random_full_instance_or_json_list):
 
         # Check that the initial and rebuilt json str are the same
         assert json_str == rebuilt_json_str
+
+
+@pytest.mark.parametrize("build_random_full_instance_or_json_list", params_dict, indirect=True)
+def test_from_dict(build_random_full_instance_or_json_list):
+    """Test the instance -> dictionary -> instance pipeline, and that the dictionary is left unchanged"""
+    instance_list, (_, class_type) = build_random_full_instance_or_json_list
+
+    for instance in instance_list:
+        data = instance.data()
+        data_before = copy.deepcopy(data)
+
+        rebuilt_instance = class_type.from_dict(data)
+
+        check_instances_equal(instance, rebuilt_instance)
+        assert data == data_before
+
+
+def test_aircraft_from_dict_copies_parameters():
+    """Test that changing the parameters of a loaded Aircraft does not change the dictionary it came from"""
+    data = Aircraft(51.0, -3.0, 200, 90, None, "AIR0", operation_params={"cas_cr": 300}).data()
+    data["predictor_params"] = {"turn_radius": 5.0}
+
+    aircraft = Aircraft.from_dict(data)
+    aircraft.operation_params["cas_cr"] = 250
+    aircraft.predictor_params["turn_radius"] = None
+
+    assert data["operation_params"] == {"cas_cr": 300}
+    assert data["predictor_params"] == {"turn_radius": 5.0}

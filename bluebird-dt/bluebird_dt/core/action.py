@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from typing_extensions import override
 
 from bluebird_dt.mixin import Comparison
+from bluebird_dt.utility.constants import LONDON_TRANSITION_ALT_FT
 from bluebird_dt.utility.models import BandboxSectorName, IndividualSectorName
 from bluebird_dt.utility.supported_actions import SUPPORTED_ACTIONS
 
@@ -77,13 +78,14 @@ class Action(Comparison, typing.Generic[TSector]):
             - `change_mach_to`: change horizontal fly speed to the specified mach
             - `change_vertical_speed_to`: ascend/descend with the specified vertical speed (in feet/min)
             - `outcomm`: hand control over to the named sector or next coordinated sector if no name given
-            - `using_speed_limit`: set whether aircraft needs to obey TMA speed limit (for basic training only)
+            - `using_speed_limit`: set whether aircraft needs to obey ATC-issued speed restrictions
             - `message`: pass a text string (primarily to display on the HMI)
             - `expect_level_by_fix,climb`: Instruct the aircraft to calculate the climb profile with the aim of
             meeting a level by instruction at the target waypoint, but climbing only to the separately
             cleared level. The value property should be (cleared level: int, target fix: str, expected level
             at target fix: int)
             - `expect_level_by_fix,descend`: Equivalent to the expect_level_by_fix,climb, but for descends
+            - `change_altitude_to`: go to the specified altitude
 
         value: Union[int, float, str]
             Allowed values for each Action kind differs:
@@ -95,17 +97,17 @@ class Action(Comparison, typing.Generic[TSector]):
             - `maintain_current_heading`: value will be automatically set to 0
             - `change_flight_level_to`: int
             - `change_flight_level_by`: int
-            - `change_cas_to`: int or None (None indicates "fly at own speed")
             - `descend_when_ready,level_by_fix`: tuple[int, str]
             - `descend_now,level_by_fix`: tuple[int, str]
-            - `expect_level_by_fix,descend`: tuple[int, str, int]
-            - `expect_level_by_fix,climb`: tuple[int, str, int]
-            - `change_cas_to`: float or None (None indicates "fly at own speed")
-            - `change_mach_to`: float or None (None indicates "fly at own speed")
+            - `change_cas_to`: int (None is not allowed: use `using_speed_limit` with False instead)
+            - `change_mach_to`: float (None is not allowed: use `using_speed_limit` with False instead)
             - `change_vertical_speed_to`: float
             - `outcomm`: str
             - `using_speed_limit`: bool
             - `message`: str
+            - `expect_level_by_fix,climb`: tuple[int, str, int]
+            - `expect_level_by_fix,descend`: tuple[int, str, int]
+            - `change_altitude_to`: int
 
         agent: str, optional
             Optional string indicating who sent the Action. In the case of having multiple
@@ -183,6 +185,7 @@ class Action(Comparison, typing.Generic[TSector]):
             "change_heading_to_by_direction",
             "expect_level_by_fix,climb",
             "expect_level_by_fix,descend",
+            "change_altitude_to",
         ]:
             raise Exception(f"Value cannot be None for action kind {self.kind}")
 
@@ -225,9 +228,19 @@ class Action(Comparison, typing.Generic[TSector]):
         elif self.kind == "change_flight_level_to" or self.kind == "change_flight_level_by":
             self._value = int(float(value))  # accepts e.g "300.0" as input
         elif self.kind == "change_cas_to":
-            self._value = None if value in (None, "None") else int(float(value))  # None means follow own speed
+            if value in (None, "None"):
+                raise ValueError(
+                    f"Value cannot be None for action kind {self.kind}. "
+                    "To remove ATC speed restrictions, use the using_speed_limit action with value False."
+                )
+            self._value = int(float(value))
         elif self.kind == "change_mach_to":
-            self._value = None if value in (None, "None") else float(value)  # None means follow own speed
+            if value in (None, "None"):
+                raise ValueError(
+                    f"Value cannot be None for action kind {self.kind}. "
+                    "To remove ATC speed restrictions, use the using_speed_limit action with value False."
+                )
+            self._value = float(value)
         elif self.kind == "change_vertical_speed_to":
             self._value = int(float(value))
         elif self.kind == "outcomm":
@@ -271,6 +284,13 @@ class Action(Comparison, typing.Generic[TSector]):
                     f"{value} of type {type(value)}"
                 )
             self._value = value
+        elif self.kind == "change_altitude_to":
+            self._value = int(float(value))
+            if self._value > LONDON_TRANSITION_ALT_FT:
+                raise ValueError(
+                    f"Selected altitude {self._value} is above "
+                    f"the London transition altitude ({LONDON_TRANSITION_ALT_FT}ft)"
+                )
 
     @staticmethod
     def from_str(s: str) -> Action:
@@ -354,7 +374,22 @@ class Action(Comparison, typing.Generic[TSector]):
         ... }''')
         """
 
-        data = json.loads(s)
+        return Action.from_dict(json.loads(s))
+
+    @staticmethod
+    def from_dict(data: dict[str, typing.Any]) -> Action:
+        """
+        Construct a new instance from a dictionary.
+
+        Parameters
+        ----------
+        data: dict[str, Any]
+            A dictionary representation of an Action, as returned by `data`.
+
+        Returns
+        --------
+        Action
+        """
 
         # json does not know about tuples and converts them to lists, so we need to convert them back
         kind = data["kind"]
@@ -363,22 +398,22 @@ class Action(Comparison, typing.Generic[TSector]):
         if "level_by_fix" in kind or kind == "change_heading_to_by_direction":
             value = tuple(value)
 
-        voice_representation: str | None = data.get("voice_representation", None)
-        text_representation: str | None = data.get("text_representation", None)
+        voice_representation: str | None = data.get("voice_representation")
+        text_representation: str | None = data.get("text_representation")
 
         return Action(
             callsign=data["callsign"],
             kind=data["kind"],
             value=value,
             # optional
-            agent=data.get("agent", None),
+            agent=data.get("agent"),
             voice_representation=(
                 None if voice_representation is None else ClearanceAndResponse.model_validate(voice_representation)
             ),
             text_representation=(
                 None if text_representation is None else ClearanceAndResponse.model_validate(text_representation)
             ),
-            sector=data.get("sector", None),
+            sector=data.get("sector"),
         )
 
     def data(self) -> dict[str, typing.Any]:

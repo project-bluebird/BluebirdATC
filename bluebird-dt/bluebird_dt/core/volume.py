@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import typing
 
 from shapely.geometry import Polygon
 from typing_extensions import override
@@ -90,14 +91,29 @@ class Volume(Comparison):
             >>> }''')
         """
 
-        data = json.loads(s)
+        return Volume.from_dict(json.loads(s))
 
-        area = Area.from_json(json.dumps(data["area"]))
+    @staticmethod
+    def from_dict(data: dict[str, typing.Any]) -> Volume:
+        """
+        Construct a new instance from a dictionary.
+
+        Parameters
+        ----------
+        data: dict[str, Any]
+            A dictionary representation of a Volume, as returned by `data`.
+
+        Returns
+        --------
+        Volume
+        """
+
+        area = Area([Pos2D.from_list(location) for location in data["area"]])
         min_fl = int(data["min_fl"])
         max_fl = int(data["max_fl"])
-        sector_name = data.get("sector_name", None)
-        description = data.get("description", None)
-        airspace_id = data.get("airspace_id", None)
+        sector_name = data.get("sector_name")
+        description = data.get("description")
+        airspace_id = data.get("airspace_id")
 
         return Volume(area, min_fl, max_fl, sector_name, description, airspace_id)
 

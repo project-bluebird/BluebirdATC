@@ -105,6 +105,24 @@ def test_global_terminated_truncated(view_type: ViewType):
             _ = gym_env.step(action)
 
 
+@pytest.mark.parametrize("view_type", VIEW_TYPES)
+def test_simulation_logs_saved_once(view_type: ViewType, monkeypatch: pytest.MonkeyPatch):
+    """The simulation logs are saved once, at the step that ends the episode."""
+
+    gym_env = _get_env_instance(view_type)
+    gym_env.config.simulation_log_config["save_simulation"] = True
+    gym_env.reset()
+
+    saved_at = []
+    monkeypatch.setattr(gym_env, "save_simulation_logs", lambda: saved_at.append(gym_env.timestep))
+
+    action = 0 if view_type == ViewType.CENTRALIZED else {}  # NOOP action
+    for _ in range(gym_env.maxstep):
+        gym_env.step(action)
+
+    assert saved_at == [gym_env.maxstep]
+
+
 def _set_end_of_episode(
     gym_env: SectorXEnv,
     monkeypatch: pytest.MonkeyPatch,

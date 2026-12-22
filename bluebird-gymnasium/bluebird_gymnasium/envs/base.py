@@ -1654,16 +1654,16 @@ class BaseEnv(gym.Env):
         if self.render_mode == "human":
             self.render()
 
-        # save the simulation logs to disk if the episode has ended
-        # (i.e., terminated or truncated set to `True`) and "save_simulation"
-        # flag in `self.config.simulation_log_config` is set to `True`.
-        if (ret_values[2] or ret_values[3]) and self.config.simulation_log_config["save_simulation"]:
-            self.save_simulation_logs()
-
         # check the global terminated/truncated flags in `info` dict if the
-        # environment needs to be reset.
+        # episode has ended. in the decentralised setup, the returned
+        # terminated and truncated are dicts of per-aircraft flags instead.
         if ret_values[-1]["__global_terminated__"] or ret_values[-1]["__global_truncated__"]:
             self._needs_reset = True
+
+            # save the simulation logs to disk if the "save_simulation" flag in
+            # `self.config.simulation_log_config` is set to `True`.
+            if self.config.simulation_log_config["save_simulation"]:
+                self.save_simulation_logs()
 
         return ret_values
 

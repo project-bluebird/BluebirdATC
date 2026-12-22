@@ -27,6 +27,7 @@ from bluebird_dt.core import (
     Volume,
     WindField,
 )
+from bluebird_dt.utility.constants import LONDON_TRANSITION_ALT_FT
 from bluebird_dt.utility.supported_actions import SUPPORTED_ACTIONS
 from bluebird_dt.utility.geo_helper import GeoHelper
 
@@ -52,6 +53,10 @@ def make_random_lat_lon() -> tuple[float, float]:
 def make_random_fl() -> int:
     """Return a flight level between 50 and 300"""
     return random.choice(range(50, 310, 10))
+
+def make_random_alt() -> int:
+    """Return an altitude between 500 and the London transition altitude"""
+    return random.choice(range(500, LONDON_TRANSITION_ALT_FT + 500, 500))
 
 
 def make_random_min_max_fl() -> tuple[int, int]:
@@ -566,6 +571,8 @@ def make_action(kind: str) -> Action:
                 make_random_fix_name(),
                 make_random_fl()
                 )
+    if kind == "change_altitude_to":
+        value = make_random_alt()
     agent = random.choice(["Smith", "Bond", "Powers", "J"])
     clearance = " ".join((callsign, kind, str(value), agent))
     pilot_response = " ".join((kind, str(value), agent, callsign))
