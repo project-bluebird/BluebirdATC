@@ -704,9 +704,14 @@ def track_distance_to_exit_window(
     A correct sector exit is crossing the exit window, so the distance is
     measured to the window, not to the exit point at its centre:
 
-    - before the leg crossing the boundary: the track distance (along the
-      route centreline) to the start of that leg, plus the leg start's
-      distance to the window.
+    - before the leg crossing the boundary: the larger of
+        - the route distance: the track distance (along the route
+          centreline) to the start of that leg, plus the leg start's
+          distance to the window.
+        - the straight-line (shortest) distance to the window. the aircraft
+          cannot be closer than this, so it corrects the route distance where
+          that is too short, e.g. for an aircraft off route on the outside of
+          a turn, whose offset the route distance ignores.
     - on that leg (or past it): the shortest distance to the window. this is
       about the along-track distance for an aircraft within the window's
       width, whatever its offset from the route.
@@ -732,7 +737,14 @@ def track_distance_to_exit_window(
 
     _, _, track_dist = _get_centreline_distance(position, segments)
     if track_dist < exit_leg.start_track_dist:
-        return exit_leg.start_track_dist - track_dist + exit_leg.start_to_window
+        # the straight-line distance to the window is a lower bound. it
+        # replaces the centreline distance where that is shorter (off route
+        # on the outside of a turn), which keeps the distance continuous
+        # when the aircraft reaches the crossing leg.
+        return max(
+            exit_leg.start_track_dist - track_dist + exit_leg.start_to_window,
+            distance_to_line_segment(position, exit_window),
+        )
 
     if opposite_sides_of_line(position, exit_leg.inside_pos, exit_window):
         return 0.0

@@ -115,6 +115,53 @@ def test_cached_and_computed_exit_leg_agree() -> None:
     assert _distance(position, PLACES["B"]) == pytest.approx(_distance(position, PLACES["B"], cached=False))
 
 
+def _turn_route(turn: float) -> tuple[list[str], SimpleNamespace, tuple[Pos2D, Pos2D]]:
+    """S ----> A (north), then a `turn` (degrees, + right) at A onto the crossing
+    leg A ----> B (exit) ----> C, with the exit window across the leg at B."""
+    a = Pos2D(lat=0.0, lon=0.0)
+    b = a.forward(30.0, turn % 360.0)
+    places = {"S": a.forward(30.0, 180.0), "A": a, "B": b, "C": b.forward(20.0, a.bearing_to(b))}
+    bearing = a.bearing_to(b)
+    window = (b.forward(HALF_WIDTH, bearing - 90.0), b.forward(HALF_WIDTH, bearing + 90.0))
+    return ["S", "A", "B", "C"], SimpleNamespace(fixes=SimpleNamespace(places=places)), window
+
+
+@pytest.mark.parametrize("turn", [-106.0, 106.0])
+def test_outside_of_a_turn_is_continuous_at_the_crossing_leg(turn: float) -> None:
+    """9.4 nm off route on the outside of the turn at A, flying north past A.
+
+    The centreline distance via A ignores the offset, which after the turn
+    lies along the crossing leg, so the straight-line distance to the window
+    (a lower bound) is used until the aircraft reaches the crossing leg.
+    """
+    route, airspace, window = _turn_route(turn)
+    a = airspace.fixes.places["A"]
+    exit_leg = route_exit_leg(airspace.fixes.places["B"], window, route, airspace)
+    outside = 90.0 if turn < 0 else 270.0  # right of the inbound leg for a left turn
+    step = 0.1
+    previous = None
+    for i in range(-20, 21):  # 2 nm before to 2 nm past A's latitude
+        position = a.forward(9.4, outside).forward(abs(i) * step, 0.0 if i >= 0 else 180.0)
+        distance = track_distance_to_exit_window(position, route, airspace, window, exit_leg=exit_leg)
+        assert distance >= distance_to_line_segment(position, window) - 1e-6
+        if previous is not None:
+            assert abs(distance - previous) <= step + 0.01
+        previous = distance
+
+
+def test_inside_of_a_turn_keeps_the_centreline_distance() -> None:
+    """Off route on the inside of the turn, nearest the inbound leg: the
+    centreline distance via A is longer than the straight line, so it is kept."""
+    route, airspace, window = _turn_route(-106.0)
+    a = airspace.fixes.places["A"]
+    position = a.forward(2.0, 270.0).forward(4.0, 180.0)  # 2 nm inside, 4 nm before A
+    expected = 4.0 + a.distance(airspace.fixes.places["B"])
+    assert distance_to_line_segment(position, window) < expected
+    assert track_distance_to_exit_window(
+        position, route, airspace, window, exit_pos=airspace.fixes.places["B"]
+    ) == pytest.approx(expected, abs=0.05)
+
+
 def test_exit_at_the_first_fix() -> None:
     """S (exit) ----> A: no leg before the window, but past it is still 0."""
     before = Pos2D(lat=-0.25, lon=0.0)
