@@ -15,7 +15,7 @@ import numpy as np
 # simulator package
 from bluebird_dt.airspace_generator.airspace_loader import AirspaceLoader
 from bluebird_dt.core import Pos2D, Pos3D, Pos4D
-from bluebird_dt.predictor import LinearPredictor
+from bluebird_dt.predictor import SimplePredictor
 from bluebird_dt.render.radar import Radar
 from gymnasium import spaces
 
@@ -518,8 +518,9 @@ class BaseEnv(gym.Env):
 
         # trajectory predictor for computing an estimated
         # future (rollout) trajectories. used in safety reward functions.
-        self.rollout_predictor = LinearPredictor(
-            dt=12,
+        # the Infinite and Custom scenarios move aircraft with SimplePredictor.
+        self.rollout_predictor = SimplePredictor(
+            dt=3,
             fix_proximity_threshold=2.0,
             fixes=airspace.fixes,
         )
