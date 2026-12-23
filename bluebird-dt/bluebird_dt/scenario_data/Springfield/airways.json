@@ -1,10 +1,10 @@
 {
     "C3": {
-        "fixes": ["TROMB", "CAKES", "SCIFI", "STEPP", "JIMMI", "NATOR", "SMUDJ", "CAMPS"],
+        "fixes": ["TROMB", "CAKES", "SCIFI", "STEPP", "JIMMI", "NATOR", "TABBS", "CAMPS"],
         "visible": false
     },
     "R2": {
-      "fixes": ["SCOTT", "TARRA", "SIMPS", "FIYFE", "CHEEZ", "MANLY"],
+      "fixes": ["DUNDI", "SCOTT", "TARRA", "SIMPS", "FIYFE", "CHEEZ", "WALLY"],
       "visible": false
     },
     "W1": {
@@ -12,15 +12,19 @@
       "visible": false
     },
     "A1": {
-      "fixes": ["OTTER", "GARRY", "AGNES", "SLUFF", "FIYFE", "NATOR", "TABSY", "WINDY", "MILLA"],
+      "fixes": ["OTTER", "GARRY", "BALDI", "AGNES", "SLUFF", "FIYFE", "NATOR", "TABSY", "WINDY", "MILLA"],
       "visible": false
     },
     "P9": {
       "fixes": ["BOWNE", "TROMB"],
       "visible": false
     },
+    "M3": {
+      "fixes": ["KAYAK", "SPOUT"],
+      "visible": false
+    },
     "F3": {
-      "fixes": ["SIMPS", "SLUFF", "BOWNE"],
+      "fixes": ["SIMPS", "SLUFF", "BOWNE", "FORNO"],
       "visible": false
     }
 }

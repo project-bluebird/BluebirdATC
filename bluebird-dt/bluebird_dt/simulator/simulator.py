@@ -26,7 +26,12 @@ if typing.TYPE_CHECKING:
     from bluebird_dt.scenario_manager.custom import Custom, CustomScenarioManagerConfig
     from bluebird_dt.scenario_manager.infinite import Infinite, InfiniteScenarioManagerConfig
     from bluebird_dt.scenario_manager.regular import Regular, RegularScenarioManagerConfig
-    from bluebird_dt.scenario_manager.springfield import SpringfieldScenarioManager, SpringfieldScenarioManagerConfig
+    from bluebird_dt.scenario_manager.springfield import (
+        SimpleSpringfieldScenarioManager,
+        SimpleSpringfieldScenarioManagerConfig,
+        SpringfieldScenarioManager,
+        SpringfieldScenarioManagerConfig,
+    )
     from bluebird_dt.scenario_manager.two_aircraft import TwoAircraft, TwoAircraftScenarioManagerConfig
 
 
@@ -49,7 +54,12 @@ class Simulator:
 
     def __init__(
         self,
-        scenario_manager: SpringfieldScenarioManager | Infinite | TwoAircraft | Custom | Regular,
+        scenario_manager: SpringfieldScenarioManager
+        | SimpleSpringfieldScenarioManager
+        | Infinite
+        | TwoAircraft
+        | Custom
+        | Regular,
         env_manager: EnvironmentManager,
         projection_centre: tuple[float, float] | None = None,
         category: str | None = None,
@@ -70,7 +80,8 @@ class Simulator:
 
         Parameters
         ----------
-        scenario_manager : SpringfieldScenarioManager | Infinite | TwoAircraft | Custom | Regular
+        scenario_manager : SpringfieldScenarioManager | SimpleSpringfieldScenarioManager | Infinite | TwoAircraft
+                           | Custom | Regular
             The scenario manager instance to use for this simulator.
         env_manager : EnvironmentManager
             The environment manager instance to use for this simulator.
@@ -234,6 +245,7 @@ class Simulator:
         from bluebird_dt.scenario_manager.infinite import Infinite
         from bluebird_dt.scenario_manager.regular import Regular
         from bluebird_dt.scenario_manager.springfield import (
+            SimpleSpringfieldScenarioManager,
             SpringfieldScenarioManager,
         )
         from bluebird_dt.scenario_manager.two_aircraft import TwoAircraft
@@ -301,6 +313,20 @@ class Simulator:
                 )
             case "Springfield":
                 return SpringfieldScenarioManager.setup(
+                    typeof_simulator=cls,
+                    scenario_name=scenario_name,
+                    use_wind=use_wind,
+                    use_forecast=use_forecast,
+                    predictor=predictor,
+                    attach_context_to_logger=attach_context_to_logger,
+                    save_log_to_file=save_log_to_file,
+                    log_filename=log_filename,
+                    save_csv=save_csv,
+                    autosave_interval=autosave_interval,
+                    save_chunk_interval=save_chunk_interval,
+                )
+            case "SimpleSpringfield":
+                return SimpleSpringfieldScenarioManager.setup(
                     typeof_simulator=cls,
                     scenario_name=scenario_name,
                     use_wind=use_wind,
@@ -775,6 +801,7 @@ class Simulator:
         RegularScenarioManagerConfig
         | CustomScenarioManagerConfig
         | SpringfieldScenarioManagerConfig
+        | SimpleSpringfieldScenarioManagerConfig
         | TwoAircraftScenarioManagerConfig
         | InfiniteScenarioManagerConfig
     ]:
@@ -787,6 +814,7 @@ class Simulator:
             RegularScenarioManagerConfig
             | CustomScenarioManagerConfig
             | SpringfieldScenarioManagerConfig
+            | SimpleSpringfieldScenarioManagerConfig
             | TwoAircraftScenarioManagerConfig
             | InfiniteScenarioManagerConfig
         ]

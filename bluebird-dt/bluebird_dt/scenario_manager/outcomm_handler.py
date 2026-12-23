@@ -1,13 +1,65 @@
+import itertools
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+import numpy as np
+import shapely
 import typing_extensions
 from shapely.geometry import LineString
+from shapely.geometry.polygon import orient
 
 from bluebird_dt.core import Action, Aircraft, Coordination, Fixes, Sector
 from bluebird_dt.core.pos2d import Pos2D
 from bluebird_dt.logger import logger
 from bluebird_dt.manager import EnvironmentManager
+from bluebird_dt.utility.geometry import nearest_point_on_line_segment
+
+
+def nearest_boundary_segment(sector: Sector, point: Pos2D) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """
+    Find the segment of a sector's outer lateral boundary nearest to a point.
+
+    The boundary is that of the sector's lateral footprint: the union of all its volumes, so
+    that a sector made of several volumes (e.g. a bandbox) is treated as one shape, and edges
+    shared between its volumes are never chosen. For a single-volume sector this is the same
+    as ``sector.volumes[0].area.nearest_segment_to_point(point)``.
+
+    As in :meth:`Area.nearest_segment_to_point`, each boundary is oriented counter-clockwise,
+    so the sector's interior is on the left when traversing the segment from its first point.
+
+    Parameters
+    ----------
+    sector: Sector
+        The sector whose boundary to search.
+    point: Pos2D
+        The reference point.
+
+    Returns
+    -------
+    tuple[tuple[float, float], tuple[float, float]] | None
+        The two (longitude, latitude) points of the nearest segment, or None if the sector has no volumes.
+    """
+    if len(sector.volumes) == 0:
+        return None
+
+    footprint = shapely.unary_union([volume.area.boundary for volume in sector.volumes])
+    polygons = footprint.geoms if hasattr(footprint, "geoms") else [footprint]
+
+    target = np.array([point.lon, point.lat])
+    min_distance = float("inf")
+    nearest_segment = None
+    for polygon in polygons:
+        coords = orient(polygon).exterior.coords
+        for start, end in itertools.pairwise(coords):
+            point_on_segment = nearest_point_on_line_segment(
+                target, np.array(start), np.array(end), truncate_to_segment=True
+            )[0]
+            distance = point.distance(Pos2D(point_on_segment[1], point_on_segment[0]))
+            if distance < min_distance:
+                min_distance = distance
+                nearest_segment = (start, end)
+
+    return nearest_segment
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +187,7 @@ class OutcommHandler:
         if self.require_exit_fl and aircraft.fl != coordination.fl:
             return False
 
-        gate_segment = current_sector.volumes[0].area.nearest_segment_to_point(exit_fix)
+        gate_segment = nearest_boundary_segment(current_sector, exit_fix)
 
         if gate_segment is None:
             logger.warning(

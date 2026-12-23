@@ -468,7 +468,7 @@ class TestFunctions:
             the data exists and the sectors are as expected
             """
             expected_keys = ["exists", "scenario_name", "bay_names", "sectors", "fixes", "projection_centre"]
-            expected_sectors = {"SPRINGFIELD"}
+            expected_sectors = {"GILES", "JIMMI", "LORNA", "MILLA", "NATOR", "OTTER"}
             
             received = await routers.core.static_data(runner)
 
