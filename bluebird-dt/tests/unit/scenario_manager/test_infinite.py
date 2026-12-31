@@ -1,12 +1,17 @@
 import numpy as np
 import pytest
+from shapely.geometry import MultiPolygon, Polygon, box
 
 from bluebird_dt.airspace_generator.airspace_loader import AirspaceLoader
 from bluebird_dt.core import Action
 from bluebird_dt.core.aircraft import Aircraft
 from bluebird_dt.core.airspace import Airspace
 from bluebird_dt.core.environment import Environment
+from bluebird_dt.core.fixes import Fixes
+from bluebird_dt.core.pos2d import Pos2D
 from bluebird_dt.core.route import Route
+from bluebird_dt.core.sector import Sector
+from bluebird_dt.core.volume import Volume
 from bluebird_dt.events import EventHandler
 from bluebird_dt.manager import EnvironmentManager
 from bluebird_dt.scenario_manager.infinite import Infinite, check_safe_to_spawn
@@ -597,3 +602,77 @@ def test_outcomm_handler(
     callsigns_without_outcomm_clearance = callsigns - outcomm_clearance_callsigns
 
     assert callsigns_without_outcomm_clearance == set()
+
+
+NORTH_FLOOR = 250
+
+
+def _stepped_y(layout: str) -> tuple[Airspace, list[Route], str]:
+    """
+    Y-Sector split at its centre into a south Volume (FL200-300) and a north part, with a Route through the north part.
+
+    - "volumes": the north part is a second Volume (FL250-300); every Route is returned.
+    - "conditional": the north part is instead a conditional Volume (FL250-300) of a Route that leaves the Sector
+      through it; only that Route is returned.
+    - "touching": as "volumes", with a Route that only touches the Sector, at a fix just outside the north Volume's
+      northernmost corner; only that Route is returned.
+
+    Returns (airspace, routes, sector name).
+    """
+    airspace, routes, name = AirspaceLoader.load("Y-Sector")
+    volume = airspace.sectors[name].volumes[0]
+    polygon = volume.area.boundary  # x = lon, y = lat
+    min_x, min_y, max_x, max_y = polygon.bounds
+    mid = polygon.centroid.y
+
+    def volumes(geometry: Polygon | MultiPolygon, min_fl: int) -> list[Volume]:
+        parts = geometry.geoms if isinstance(geometry, MultiPolygon) else [geometry]
+        return [Volume.from_polygon(part, min_fl, volume.max_fl) for part in parts]
+
+    south = volumes(polygon.intersection(box(min_x, min_y, max_x, mid)), volume.min_fl)
+    north = volumes(polygon.intersection(box(min_x, mid, max_x, max_y)), NORTH_FLOOR)
+    fixes = airspace.fixes
+
+    if layout == "conditional":
+        route = next(route for route in routes if fixes.places[route.filed[-1]].lat > mid)
+        keys = {"_".join(sorted(segment)) for segment in route.segments()}
+        sector = Sector(south, conditional_volume_dict=dict.fromkeys(keys, north[0]))
+        return Airspace({name: sector}, fixes), [route], name
+
+    if layout == "touching":
+        lon, lat = max(north[0].area.boundary.exterior.coords, key=lambda xy: xy[1])
+        fixes = Fixes({
+            **fixes.places,
+            "WEST": Pos2D(lat=lat + 1.0, lon=lon - 1.0),
+            "TOUCH": Pos2D(lat=lat + 1e-6, lon=lon),
+            "EAST": Pos2D(lat=lat + 1.0, lon=lon + 1.0),
+        })
+        routes = [Route(filed=["WEST", "TOUCH", "EAST"])]
+
+    return Airspace({name: Sector(south + north)}, fixes), routes, name
+
+
+@pytest.mark.parametrize("layout", ["volumes", "conditional", "touching"])
+def test_entry_exit_levels_within_volume(layout: str) -> None:
+    """
+    In a Sector of Volumes with different flight level ranges, an aircraft's entry and exit levels are within the range
+    of the Volume where its Route enters and leaves the Sector (#389).
+    """
+    airspace, routes, name = _stepped_y(layout)
+    sector = airspace.sectors[name]
+    all_volumes = [*sector.volumes, *(sector.conditional_volume_dict or {}).values()]
+
+    def floor_at(point: Pos2D) -> int:
+        # the highest floor of the Volumes at a point on (or near) the Sector boundary
+        return max(v.min_fl for v in all_volumes if v.contains_laterally(point) or v.distance(point) <= 0.5)
+
+    sm = Infinite(airspace=airspace, routes=routes, sector_name=name, random_seed=0)
+    north = 0
+    for i in range(200):
+        aircraft, entry, exit_ = sm.spawn_aircraft(routes, callsign=f"T{i}", spawn_distance_behind_fix=0)
+        entry_floor = floor_at(airspace.get_entry_point(aircraft, name))
+        exit_floor = floor_at(airspace.get_exit_point(aircraft, name))
+        north += NORTH_FLOOR in (entry_floor, exit_floor)
+        assert entry.fl >= entry_floor
+        assert exit_.fl >= exit_floor
+    assert north > 0

@@ -8,6 +8,9 @@ import numpy as np
 import pandas as pd
 import typing_extensions
 from pydantic import BaseModel, Field
+from shapely import unary_union
+from shapely.geometry import LineString, Point
+from shapely.ops import nearest_points
 from typing_extensions import override
 
 from bluebird_dt.airspace_generator.airspace_loader import AirspaceLoader
@@ -44,6 +47,13 @@ TEnvironmentManager = typing_extensions.TypeVar(
 TEventHandler = typing_extensions.TypeVar("TEventHandler", bound=EventHandler[Aircraft], default=EventHandler[Aircraft])
 TEventLogger = typing_extensions.TypeVar("TEventLogger", bound=EventLogger, default=EventLogger)
 TSimulator = typing_extensions.TypeVar("TSimulator", bound=Simulator, default=Simulator)
+
+# how far inside the Sector, from where a Route enters and leaves it, to look up the Volumes that set the allowed entry
+# and exit flight levels (away from the boundary, where Volumes meet)
+ROUTE_LEVEL_PROBE_NM = 0.5
+# a Route within this distance (degrees) of the Sector, without entering it, touches it: the grid `Sector.boundary`
+# snaps the Sector boundary to, so such Routes still get entry/exit points there
+ROUTE_TOUCH_TOLERANCE_DEG = 0.00062
 
 
 class Infinite(
@@ -90,6 +100,7 @@ class Infinite(
     min_spawn_delta: float
     next_callsign_number: int
     fl_limits: tuple[int, int]
+    volume_aware_flight_levels: bool
     typeof_environment_manager: type[TEnvironmentManager]
     typeof_event_handler: type[TEventHandler]
     typeof_aircraft: type[TAircraft]
@@ -118,6 +129,7 @@ class Infinite(
         vertical_buffer_distance: float | int = 500,
         lateral_buffer_distance: float | int = 20,
         fl_limits: tuple[int, int] = (50, 400),
+        volume_aware_flight_levels: bool = True,
         typeof_environment_manager: type[TEnvironmentManager] = EnvironmentManager,
         typeof_event_handler: type[TEventHandler] = EventHandler,
         typeof_aircraft: type[TAircraft] = Aircraft,
@@ -177,6 +189,11 @@ class Infinite(
         fl_limits: tuple[int, int]
             min, max FL at which aircraft can be spawned.
             Note that these values may be superseded if the airspace has more restrictive limits.
+        volume_aware_flight_levels: bool
+            If True (the default), an aircraft's entry and exit flight levels are drawn from the levels allowed by the
+            Volumes where its Route enters and leaves the Sector (see `route_flight_levels`). If False, both are drawn
+            from all the Sector's IFR levels, which in a Sector of Volumes with different flight level ranges can
+            give levels outside the range of the entry or exit Volume. The two are the same in a single-Volume Sector.
         typeof_environment_manager: type[EnvironmentManager], optional
             If we want to use a derived class of env manager, specify here.
         typeof_aircraft: type[Aircraft], optional
@@ -210,6 +227,9 @@ class Infinite(
         self.vertical_buffer_distance = vertical_buffer_distance
         self.lateral_buffer_distance = lateral_buffer_distance
         self.fl_limits = fl_limits
+        self.volume_aware_flight_levels = volume_aware_flight_levels
+        # allowed (entry, exit) flight levels per Route, keyed by its filed fixes (see `route_flight_levels`)
+        self._route_flight_levels: dict[tuple[str, ...], tuple[np.ndarray, np.ndarray]] = {}
         self.max_spawn_attempts = max_spawn_attempts
         self.typeof_environment_manager = typeof_environment_manager
         self.typeof_event_handler = typeof_event_handler
@@ -247,6 +267,79 @@ class Infinite(
         segment_end = Pos2D(lat=segment[1][1], lon=segment[1][0])
         return max(segment_start.distance(segment_end) / 2 - 2.5, 0.0)
 
+    def route_flight_levels(self, route: Route) -> tuple[np.ndarray, np.ndarray]:
+        """
+        The flight levels an aircraft on `route` can be given as its entry and exit levels.
+
+        These are the Sector's IFR levels (see `Sector.all_ifr_flight_levels`) that lie within the range of a Volume
+        where the Route enters, or leaves, the Sector. The Volumes considered include any conditional Volume of the
+        Route's segments, and are looked up `ROUTE_LEVEL_PROBE_NM` inside the Sector from where the Route crosses its
+        boundary (or where it touches the boundary, for a Route that only touches the Sector). In a single-Volume
+        Sector, these are all the Sector's IFR levels. If the Route doesn't cross the Sector, or no IFR level is
+        allowed, all the Sector's IFR levels are used. Cached per Route.
+
+        Parameters
+        ----------
+        route: Route
+            The Route.
+
+        Returns
+        ----------
+        tuple[np.ndarray, np.ndarray]
+            The allowed entry and exit flight levels, in ascending order.
+        """
+        key = tuple(route.filed)
+        if key in self._route_flight_levels:
+            return self._route_flight_levels[key]
+
+        sector = self.airspace.sectors[self.sector_name]
+        all_levels = sector.all_ifr_flight_levels(self.fl_limits)
+        levels = (all_levels, all_levels)
+
+        route_segments = {"_".join(sorted(segment)) for segment in route.segments()}
+        conditional = [
+            volume for segment, volume in (sector.conditional_volume_dict or {}).items() if segment in route_segments
+        ]
+        volumes = [*sector.volumes, *conditional]
+
+        places = self.airspace.fixes.places
+        route_points = [(places[fix].lon, places[fix].lat) for fix in route.filed if fix in places]
+        if len(route_points) >= 2:
+            # the parts of the Route inside the Sector (or one of its conditional Volumes), in Route order
+            line = LineString(route_points)
+            area = unary_union([volume.area.boundary for volume in volumes])
+            inside = line.intersection(area)
+            parts = [
+                part for part in getattr(inside, "geoms", [inside]) if isinstance(part, LineString) and part.length > 0
+            ]
+            entry_point = exit_point = None
+            if parts:
+                parts.sort(key=lambda part: line.project(Point(part.coords[0])))
+                probe = ROUTE_LEVEL_PROBE_NM / 60  # in degrees (1 NM is about 1/60 of a degree)
+                entry_point = parts[0].interpolate(min(probe, parts[0].length / 2))
+                exit_point = parts[-1].interpolate(max(parts[-1].length - probe, parts[-1].length / 2))
+            elif line.distance(area) <= ROUTE_TOUCH_TOLERANCE_DEG:
+                # the Route only touches the Sector (e.g. at a fix on its boundary): its entry and exit are both there
+                entry_point = exit_point = nearest_points(area, line)[0]
+            if entry_point is not None:
+                levels = (
+                    self._flight_levels_at(entry_point, volumes, all_levels),
+                    self._flight_levels_at(exit_point, volumes, all_levels),
+                )
+
+        self._route_flight_levels[key] = levels
+        return levels
+
+    @staticmethod
+    def _flight_levels_at(point: Point, volumes: list, levels: np.ndarray) -> np.ndarray:
+        """
+        The `levels` within the flight level range of a Volume laterally covering `point` (lon, lat; within
+        `ROUTE_TOUCH_TOLERANCE_DEG`), or all `levels` if there are none.
+        """
+        covering = [volume for volume in volumes if volume.area.boundary.dwithin(point, ROUTE_TOUCH_TOLERANCE_DEG)]
+        allowed = levels[[any(v.min_fl <= fl <= v.max_fl for v in covering) for fl in levels]]
+        return allowed if len(allowed) > 0 else levels
+
     def spawn_aircraft(
         self,
         possible_routes: list[Route],
@@ -267,13 +360,18 @@ class Infinite(
         """
         if len(self.airspace.sectors[self.sector_name].volumes) == 0:
             raise ValueError("Selected airspace has no Volumes.  Please choose another airspace.")
-        possible_flight_levels = self.airspace.sectors[self.sector_name].all_ifr_flight_levels(self.fl_limits)
 
         route = self.rng.choice(np.asarray(possible_routes))
         first_fix = self.airspace.fixes.places[route.filed[0]]
 
-        entry_flight_level = self.rng.choice(possible_flight_levels)
-        exit_flight_level = self.rng.choice(possible_flight_levels)
+        if self.volume_aware_flight_levels:
+            entry_flight_levels, exit_flight_levels = self.route_flight_levels(route)
+        else:
+            entry_flight_levels = exit_flight_levels = self.airspace.sectors[self.sector_name].all_ifr_flight_levels(
+                self.fl_limits
+            )
+        entry_flight_level = self.rng.choice(entry_flight_levels)
+        exit_flight_level = self.rng.choice(exit_flight_levels)
         speed = self.rng.uniform(self.speed_range[0], self.speed_range[1])
 
         # Laterally offset the aircraft from their spawning point to minimise clashes
@@ -578,6 +676,7 @@ Creating Infinite Scenario
         vertical_buffer_distance: float | int = 500,
         lateral_buffer_distance: float | int = 20,
         fl_limits: tuple[int, int] = (50, 400),
+        volume_aware_flight_levels: bool = True,
         typeof_airspace_loader: type[TAirspaceLoader] = AirspaceLoader,
         typeof_environment_manager: type[TEnvironmentManager] = EnvironmentManager,
         typeof_event_handler: type[TEventHandler] = EventHandler,
@@ -668,6 +767,9 @@ Creating Infinite Scenario
         fl_limits: tuple[int, int], optional
             The min, max FL at which aircraft can spawn. Default is (50, 400).
             Note that the airspace itself may have more restrictive limits.
+        volume_aware_flight_levels: bool, optional
+            Whether entry and exit flight levels are drawn from the levels allowed by the Volumes where each Route
+            enters and leaves the Sector. Default is True. See the constructor.
         typeof_airspace_loader: type[AirspaceLoader], optional
             If we want to use a derived class of airspace loader, specify here.
         typeof_environment_manager: type[EnvironmentManager], optional
@@ -709,6 +811,7 @@ Creating Infinite Scenario
             vertical_buffer_distance=vertical_buffer_distance,
             lateral_buffer_distance=lateral_buffer_distance,
             fl_limits=fl_limits,
+            volume_aware_flight_levels=volume_aware_flight_levels,
             typeof_aircraft=typeof_aircraft,
             typeof_event_logger=typeof_event_logger,
             typeof_event_handler=typeof_event_handler,
