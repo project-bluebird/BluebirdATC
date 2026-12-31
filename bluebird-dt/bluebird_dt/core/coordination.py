@@ -154,7 +154,7 @@ class Coordination(BaseModel, Comparison):
 
     @staticmethod
     def from_dict(item: dict) -> Coordination:
-        return Coordination.from_json(json.dumps(item))
+        return Coordination.model_validate(item)
 
 
 class CoordinationsManager:

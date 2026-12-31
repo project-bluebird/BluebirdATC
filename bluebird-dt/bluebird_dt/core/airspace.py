@@ -139,9 +139,24 @@ class Airspace(Comparison):
         >>>     )
         """
 
-        data = json.loads(s)
+        return cls.from_dict(json.loads(s))
 
-        sectors = {name: Sector.from_json(json.dumps(sector)) for name, sector in data["sectors"].items()}
+    @classmethod
+    def from_dict(cls, data: dict[str, typing.Any]) -> typing_extensions.Self:
+        """
+        Construct a new instance from a dictionary.
+
+        Parameters
+        ----------
+        data: dict[str, Any]
+            A dictionary representation of an Airspace, as returned by `data`.
+
+        Returns
+        --------
+        Airspace
+        """
+
+        sectors = {name: Sector.from_dict(sector) for name, sector in data["sectors"].items()}
         fixes = Fixes.model_validate(data["fixes"])
 
         # Create an airspace assuming no bandboxing of sectors.
@@ -157,7 +172,7 @@ class Airspace(Comparison):
 
         if data.get("individual_sectors") is not None:
             airspace._individual_sectors = {
-                name: Sector.from_json(json.dumps(sector)) for name, sector in data["individual_sectors"].items()
+                name: Sector.from_dict(sector) for name, sector in data["individual_sectors"].items()
             }
         else:
             logger.debug(
@@ -166,7 +181,7 @@ class Airspace(Comparison):
             )
 
         if (airways := data.get("airways")) is not None:
-            airspace.airways = {ident: Airway.from_json(json.dumps(data)) for ident, data in airways.items()}
+            airspace.airways = {ident: Airway.from_dict(airway) for ident, airway in airways.items()}
         else:
             logger.debug(
                 "No airway information found when loading json. Assuming there are no airways in this airspace.",

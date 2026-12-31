@@ -67,6 +67,7 @@ from bluebird_gymnasium.utils.simulator_utils import (
     infer_aircraft_speed,
     predict_trajectory,
     prev_next_fixes,
+    route_exit_leg,
 )
 from bluebird_gymnasium.utils.types import (
     ACPositionInfo,
@@ -1098,6 +1099,9 @@ class BaseEnv(gym.Env):
         self.ac_tracker[callsign].sector_entry_pos = entry_pos
         self.ac_tracker[callsign].sector_exit_pos = exit_pos
         self.ac_tracker[callsign].sector_exit_window = exit_window
+        self.ac_tracker[callsign].sector_exit_leg = route_exit_leg(
+            exit_pos, exit_window, aircraft.flight_plan.route.filed, airspace
+        )
         self.ac_tracker[callsign].sector_entry_timestep = self.timestep
 
         return
@@ -1275,6 +1279,8 @@ class BaseEnv(gym.Env):
             self.ac_tracker[callsign].sector_exit_pos,
             self.ac_tracker[callsign].exit_coords[self.active_airspace_sector].fl,
             self.ac_tracker[callsign].pos_at_last_route_direct,
+            exit_window=self.ac_tracker[callsign].sector_exit_window,
+            exit_leg=self.ac_tracker[callsign].sector_exit_leg,
         )
         self.ac_tracker[callsign].linear_dist_to_exit = ret[0]
         self.ac_tracker[callsign].track_dist_to_exit_fr = ret[1]
@@ -1648,16 +1654,16 @@ class BaseEnv(gym.Env):
         if self.render_mode == "human":
             self.render()
 
-        # save the simulation logs to disk if the episode has ended
-        # (i.e., terminated or truncated set to `True`) and "save_simulation"
-        # flag in `self.config.simulation_log_config` is set to `True`.
-        if (ret_values[2] or ret_values[3]) and self.config.simulation_log_config["save_simulation"]:
-            self.save_simulation_logs()
-
         # check the global terminated/truncated flags in `info` dict if the
-        # environment needs to be reset.
+        # episode has ended. in the decentralised setup, the returned
+        # terminated and truncated are dicts of per-aircraft flags instead.
         if ret_values[-1]["__global_terminated__"] or ret_values[-1]["__global_truncated__"]:
             self._needs_reset = True
+
+            # save the simulation logs to disk if the "save_simulation" flag in
+            # `self.config.simulation_log_config` is set to `True`.
+            if self.config.simulation_log_config["save_simulation"]:
+                self.save_simulation_logs()
 
         return ret_values
 
@@ -3234,6 +3240,8 @@ class BaseEnv(gym.Env):
                 ret["tracked_state"][k] = v.__str__()
             elif k == "sector_exit_window":
                 ret["tracked_state"][k] = [pos.__str__() for pos in v]
+            elif k == "sector_exit_leg" and v is not None:
+                ret["tracked_state"][k] = {**v._asdict(), "inside_pos": v.inside_pos.__str__()}
             elif k == "future_trajectory":
                 # ret["tracked_state"][k] = [pos4d.__str__() for pos4d in v]
                 # skip it for now. # NOTE

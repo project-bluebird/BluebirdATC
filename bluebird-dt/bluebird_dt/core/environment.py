@@ -167,31 +167,57 @@ class Environment(
         Environment
         """
 
-        data = json.loads(s)
+        return cls.from_dict(json.loads(s), typeof_aircraft, typeof_windfield, typeof_forecastwindfield)
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: dict[str, typing.Any],
+        typeof_aircraft: type[TAircraft] = Aircraft,
+        typeof_windfield: type[TWindField] = WindField,
+        typeof_forecastwindfield: type[TForecastWindField] = WindField,
+    ) -> typing_extensions.Self:
+        """
+        Construct a new instance from a dictionary.
+
+        Parameters
+        ----------
+        data: dict[str, Any]
+            A dictionary representation of an Environment, as returned by `data`.
+        typeof_aircraft: type[TAircraft]
+            Type of Aircraft to deserialize, defaults to bluebird_dt.core.aircraft.Aircraft.
+        typeof_windfield: type[TWindField]
+            Type of WindField to deserialize, defaults to bluebird_dt.core.wind.WindField,
+        typeof_forecastwindfield: type[TForecastWindField]
+            Type of WindField to deserialize as the forecast wind field, default to bluebird_dt.core.wind.WindField,
+
+        Returns
+        --------
+        Environment
+        """
 
         time = data["time"]
         start_time = data["start_time"]
 
         # Allow possibility that airspace was omitted from the environment
-        airspace = Airspace.from_json(json.dumps(data["airspace"])) if "airspace" in data else None
+        airspace = Airspace.from_dict(data["airspace"]) if "airspace" in data else None
 
         aircraft: dict[str, TAircraft] = {}
         for callsign, aircraft_data in data["aircraft"].items():
-            aircraft[callsign] = typeof_aircraft.from_json(json.dumps(aircraft_data))
+            aircraft[callsign] = typeof_aircraft.from_dict(aircraft_data)
 
         wind_field = None
         if "wind_field" in data and data["wind_field"] is not None:
-            wind_field = typeof_windfield.from_json(json.dumps(data["wind_field"]))
+            wind_field = typeof_windfield.from_dict(data["wind_field"])
 
         forecast_wind_field = None
         if "forecast_wind_field" in data and data["forecast_wind_field"] is not None:
-            forecast_wind_field = typeof_forecastwindfield.from_json(json.dumps(data["forecast_wind_field"]))
+            forecast_wind_field = typeof_forecastwindfield.from_dict(data["forecast_wind_field"])
 
-        coordinations: list[Coordination] | None = data.get("coordinations", None)
+        coordinations = data.get("coordinations")
 
         if coordinations is not None:
-            loaded_coordinations = [Coordination.from_json(json.dumps(coord)) for coord in coordinations]
-            coordinations = [coord for coord in loaded_coordinations if coord is not None]
+            coordinations = [Coordination.from_dict(coord) for coord in coordinations if coord is not None]
 
         env = cls(
             time=time,

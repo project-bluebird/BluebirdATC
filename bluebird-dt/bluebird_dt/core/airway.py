@@ -110,18 +110,33 @@ class AirwayLeg(Comparison):
         AirwayLeg
             A new instance of the AirwayLeg class populated with data from the JSON string.
         """
-        data_dict: dict[str, typing.Any] = json.loads(data)
+        return AirwayLeg.from_dict(json.loads(data))
 
-        p0 = Pos2D.from_str(data_dict["p0"])
-        p1 = Pos2D.from_str(data_dict["p1"])
+    @staticmethod
+    def from_dict(data: dict[str, typing.Any]) -> AirwayLeg:
+        """
+        Construct a new instance from a dictionary.
+
+        Parameters
+        ----------
+        data: dict[str, Any]
+            A dictionary representation of an AirwayLeg, as returned by `data`.
+
+        Returns
+        --------
+        AirwayLeg
+        """
+
+        p0 = Pos2D.from_str(data["p0"])
+        p1 = Pos2D.from_str(data["p1"])
 
         return AirwayLeg(
-            data_dict["upper_limit_fl"],
-            data_dict["lower_limit_fl"],
+            data["upper_limit_fl"],
+            data["lower_limit_fl"],
             p0,
-            data_dict["p0_identifier"],
+            data["p0_identifier"],
             p1,
-            data_dict["p1_identifier"],
+            data["p1_identifier"],
         )
 
     def volume(self, half_width: float = 0.08) -> Volume | None:
@@ -294,11 +309,26 @@ class Airway(Comparison):
         Airway
             A new instance of the Airway class populated with data from the JSON string.
         """
-        data_dict: dict[str, typing.Any] = json.loads(data)
+        return Airway.from_dict(json.loads(data))
 
-        legs = [AirwayLeg.from_json(json.dumps(leg)) for leg in data_dict["legs"]]
+    @staticmethod
+    def from_dict(data: dict[str, typing.Any]) -> Airway:
+        """
+        Construct a new instance from a dictionary.
 
-        return Airway(data_dict["identifier"], legs)
+        Parameters
+        ----------
+        data: dict[str, Any]
+            A dictionary representation of an Airway, as returned by `data`.
+
+        Returns
+        --------
+        Airway
+        """
+
+        legs = [AirwayLeg.from_dict(leg) for leg in data["legs"]]
+
+        return Airway(data["identifier"], legs)
 
     def fixes(self) -> list[str]:
         """

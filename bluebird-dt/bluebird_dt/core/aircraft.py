@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import math
 import random
@@ -145,23 +146,38 @@ class Instructions:
         Instructions
         """
 
-        data = json.loads(s)
+        return Instructions.from_dict(json.loads(s))
+
+    @staticmethod
+    def from_dict(data: dict[str, typing.Any]) -> Instructions:
+        """
+        Construct a new instance from a dictionary.
+
+        Parameters
+        ----------
+        data: dict[str, Any]
+            A dictionary representation of Instructions, as returned by `data`.
+
+        Returns
+        --------
+        Instructions
+        """
 
         i = Instructions()
 
-        i.fl = data.get("fl", None)
-        i.mach = data.get("mach", None)
-        i.cas = data.get("cas", None)
-        i.vertical_speed = data.get("vertical_speed", None)
-        i.heading = data.get("heading", None)
-        i.on_route = data.get("on_route", None)
+        i.fl = data.get("fl")
+        i.mach = data.get("mach")
+        i.cas = data.get("cas")
+        i.vertical_speed = data.get("vertical_speed")
+        i.heading = data.get("heading")
+        i.on_route = data.get("on_route")
 
-        i.speed_action = Action.from_json(json.dumps(data["speed_action"])) if data["speed_action"] else None
+        i.speed_action = Action.from_dict(data["speed_action"]) if data["speed_action"] else None
         i.vertical_speed_action = (
-            Action.from_json(json.dumps(data["vertical_speed_action"])) if data["vertical_speed_action"] else None
+            Action.from_dict(data["vertical_speed_action"]) if data["vertical_speed_action"] else None
         )
-        i.vertical_action = Action.from_json(json.dumps(data["vertical_action"])) if data["vertical_action"] else None
-        i.lateral_action = Action.from_json(json.dumps(data["lateral_action"])) if data["lateral_action"] else None
+        i.vertical_action = Action.from_dict(data["vertical_action"]) if data["vertical_action"] else None
+        i.lateral_action = Action.from_dict(data["lateral_action"]) if data["lateral_action"] else None
 
         return i
 
@@ -601,7 +617,22 @@ class Aircraft(Comparison):
         >>>  }''')
         """
 
-        data = json.loads(s)
+        return cls.from_dict(json.loads(s))
+
+    @classmethod
+    def from_dict(cls, data: dict[str, typing.Any]) -> typing_extensions.Self:
+        """
+        Construct a new instance from a dictionary.
+
+        Parameters
+        ----------
+        data: dict[str, Any]
+            A dictionary representation of an Aircraft, as returned by `data`.
+
+        Returns
+        --------
+        Aircraft
+        """
 
         heading = data["heading"] % 360.0
         fl = data["fl"]
@@ -611,42 +642,42 @@ class Aircraft(Comparison):
             lon=data["lon"],
             fl=fl,
             heading=heading,
-            flight_plan=FlightPlan.from_json(json.dumps(data["flight_plan"])),
+            flight_plan=None if data["flight_plan"] is None else FlightPlan.model_validate(data["flight_plan"]),
             callsign=data["callsign"],
-            ufid=data.get("ufid", None),
-            rate_of_turn=data.get("rate_of_turn", None),
-            aircraft_type=data.get("aircraft_type", None),
-            operation_params=data.get("operation_params", {}),
+            ufid=data.get("ufid"),
+            rate_of_turn=data.get("rate_of_turn"),
+            aircraft_type=data.get("aircraft_type"),
+            operation_params=copy.deepcopy(data.get("operation_params", {})),
             controllable=data.get("controllable", True),
             simulated=data.get("simulated", True),
-            current_sector=data.get("current_sector", None),
-            random_seed=data.get("random_seed", None),
-            pilot=Pilot.from_json(json.dumps(data["pilot"])) if "pilot" in data else Pilot(data["callsign"]),
-            squawk=data.get("squawk", None),
-            wake_vortex=data.get("wake_vortex", None),
-            last_passed_filed_idx=data.get("last_passed_filed_idx", None),
-            last_passed_current_idx=data.get("last_passed_current_idx", None),
-            squawk_ident_until=data.get("squawk_ident_until", None),
+            current_sector=data.get("current_sector"),
+            random_seed=data.get("random_seed"),
+            pilot=Pilot.from_dict(data["pilot"]) if "pilot" in data else Pilot(data["callsign"]),
+            squawk=data.get("squawk"),
+            wake_vortex=data.get("wake_vortex"),
+            last_passed_filed_idx=data.get("last_passed_filed_idx"),
+            last_passed_current_idx=data.get("last_passed_current_idx"),
+            squawk_ident_until=data.get("squawk_ident_until"),
         )
 
         # attributes
-        aircraft.speed_tas = data.get("speed_tas", None)
-        aircraft.ground_speed = data.get("ground_speed", None)
-        aircraft.ground_track_angle = data.get("ground_track_angle", None)
-        aircraft.heading_changing_to = data.get("heading_changing_to", None)
+        aircraft.speed_tas = data.get("speed_tas")
+        aircraft.ground_speed = data.get("ground_speed")
+        aircraft.ground_track_angle = data.get("ground_track_angle")
+        aircraft.heading_changing_to = data.get("heading_changing_to")
         aircraft.next_fix_index = data.get("next_fix_index", 1)
         aircraft.vertical_speed = data.get("vertical_speed", 0.0)
 
         # set protected attributes
-        aircraft._previous_sector = data.get("previous_sector", None)
+        aircraft._previous_sector = data.get("previous_sector")
 
         if "cleared_instructions" in data:
-            cleared_instructions = Instructions.from_json(json.dumps(data["cleared_instructions"]))
+            cleared_instructions = Instructions.from_dict(data["cleared_instructions"])
         else:
             cleared_instructions = Instructions()
 
         if "selected_instructions" in data:
-            selected_instructions = Instructions.from_json(json.dumps(data["selected_instructions"]))
+            selected_instructions = Instructions.from_dict(data["selected_instructions"])
         else:
             selected_instructions = Instructions()
 
@@ -660,10 +691,7 @@ class Aircraft(Comparison):
         aircraft.cleared_instructions = cleared_instructions
         aircraft.selected_instructions = selected_instructions
 
-        aircraft.predictor_params = {}
-        if "predictor_params" in data:
-            for param_name, param_value in data["predictor_params"].items():
-                aircraft.predictor_params[param_name] = param_value
+        aircraft.predictor_params = copy.deepcopy(data.get("predictor_params", {}))
 
         return aircraft
 
