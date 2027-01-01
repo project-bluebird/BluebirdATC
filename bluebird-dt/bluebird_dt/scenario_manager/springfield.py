@@ -8,7 +8,7 @@ import typing_extensions
 from pydantic import BaseModel
 from typing_extensions import override
 
-from bluebird_dt.airspace_generator import SpringfieldAirspaceGenerator
+from bluebird_dt.airspace_generator import SimpleSpringfieldAirspaceGenerator, SpringfieldAirspaceGenerator
 from bluebird_dt.core import Aircraft, Environment, FlightPlan, Pos2D, Route, WindField
 from bluebird_dt.events import EventHandler, EventLogger
 from bluebird_dt.logger import logger
@@ -17,7 +17,6 @@ from bluebird_dt.predictor import LinearPredictor, Predictor
 from bluebird_dt.scenario_manager.outcomm_handler import OutcommHandler
 from bluebird_dt.scenario_manager.scenario_manager import ScenarioManager
 from bluebird_dt.simulator.simulator import Simulator
-from bluebird_dt.utility.paths import SPRINGFIELD_DIR
 from bluebird_dt.utility.scenario_utils import convert_string_to_lists
 
 TAircraft = typing_extensions.TypeVar("TAircraft", bound=Aircraft, default=Aircraft)
@@ -36,6 +35,14 @@ class SpringfieldScenarioManagerConfig(BaseModel):
     scenario_manager: typing.Literal["springfield"] = "springfield"
 
 
+class SimpleSpringfieldScenarioManagerConfig(BaseModel):
+    """
+    Configuration of the simple springfield scenario manager
+    """
+
+    scenario_manager: typing.Literal["simple_springfield"] = "simple_springfield"
+
+
 class SpringfieldScenarioManager(
     ScenarioManager[SpringfieldScenarioManagerConfig],
     Generic[TAircraft, TWindField, TForecastWindField, TEventLogger, TEventHandler],
@@ -44,7 +51,16 @@ class SpringfieldScenarioManager(
     Constructs a ScenarioManager from a Springfield scenario.
     The scenario will be encoded in a JSON file which we parse here to
     create aircraft events.
+
+    The airspace, scenario data and category name are all class attributes, so a variant
+    on different data (e.g. :class:`SimpleSpringfieldScenarioManager`) only needs to subclass
+    and override them.
     """
+
+    # the airspace generator, whose data directory also holds this category's scenarios
+    airspace_generator: typing.ClassVar[type[SpringfieldAirspaceGenerator]] = SpringfieldAirspaceGenerator
+    # the scenario category name used by Simulator.from_category and in logs
+    category: typing.ClassVar[str] = "Springfield"
 
     scenario_name: str
     vertical_buffer_distance: float | int
@@ -56,7 +72,6 @@ class SpringfieldScenarioManager(
     typeof_aircraft: type[TAircraft]
     typeof_event_logger: type[TEventLogger]
     typeof_event_handler: type[TEventHandler]
-    scenario_directory: str = os.path.join(SPRINGFIELD_DIR, "scenarios")
     projection_centre: tuple[float, float] = (0.186029, 51.888057)
     event_handler_ignore_flags: EventHandler.IgnoreFlags
 
@@ -193,7 +208,7 @@ class SpringfieldScenarioManager(
             typeof_environment_manager=typeof_environment_manager,
         ).to_simulator(
             typeof_simulator=typeof_simulator,
-            category="Springfield",
+            category=cls.category,
             scenario_name=scenario_name,
             use_wind=use_wind,
             use_forecast=use_forecast,
@@ -252,23 +267,21 @@ class SpringfieldScenarioManager(
         """
 
         logger.info(
-            """
+            f"""
         ===================================================================
-        Creating Springfield Scenario.
+        Creating {self.category} Scenario.
         """
         )
 
         # create instance of base Predictor class if no predictor passed
         if predictor is None:
-            predictor = LinearPredictor(
-                dt=1, fix_proximity_threshold=0.5, fixes=SpringfieldAirspaceGenerator._fixes_init
-            )
+            predictor = LinearPredictor(dt=1, fix_proximity_threshold=0.5, fixes=self.airspace_generator._fixes_init())
 
         # create event handler from the events list
         event_handler = self.create_event_handler()
 
         em = self.typeof_environment_manager(
-            airspace=SpringfieldAirspaceGenerator._airspace_init(),
+            airspace=self.airspace_generator._airspace_init(),
             event_handler=event_handler,
             predictor=predictor,
             time=0,
@@ -363,7 +376,7 @@ class SpringfieldScenarioManager(
         return aircraft_to_remove
 
     def __events_csv_path(self) -> str:
-        return os.path.join(SPRINGFIELD_DIR, "scenarios", self.scenario_name, "events.csv")
+        return os.path.join(self.scenario_directory(), self.scenario_name, "events.csv")
 
     def __event_handler_events_init(self, event_handler: EventHandler[TAircraft]):
         events_csv_path = self.__events_csv_path()
@@ -392,7 +405,7 @@ class SpringfieldScenarioManager(
         logger.debug(event_handler.incomm_df)
 
     def __coordinations_csv_path(self) -> str:
-        return os.path.join(SPRINGFIELD_DIR, "scenarios", self.scenario_name, "coordination.csv")
+        return os.path.join(self.scenario_directory(), self.scenario_name, "coordination.csv")
 
     def __event_handler_coordination_init(
         self, event_handler: TEventHandler, aircraft_spawn_times: dict[str, datetime]
@@ -413,7 +426,7 @@ class SpringfieldScenarioManager(
                 )
 
     def __flight_csv_path(self) -> str:
-        return os.path.join(SPRINGFIELD_DIR, "scenarios", self.scenario_name, "flight.csv")
+        return os.path.join(self.scenario_directory(), self.scenario_name, "flight.csv")
 
     def __event_handler_flights_init(self, event_handler: TEventHandler):
         """
@@ -559,11 +572,19 @@ class SpringfieldScenarioManager(
 
         return aircraft_start_time, aircraft
 
-    @staticmethod
-    def list_scenarios() -> list[str]:
+    @classmethod
+    def scenario_directory(cls) -> str:
+        """
+        The directory holding this category's scenarios: the ``scenarios`` folder in the
+        airspace generator's data directory.
+        """
+        return os.path.join(cls.airspace_generator.data_dir, "scenarios")
+
+    @classmethod
+    def list_scenarios(cls) -> list[str]:
         """
         Gives a list of all the scenarios available to load from the directory
-        :attr:`~springfield.SpringfieldScenarioManager.scenario_directory`.
+        :meth:`scenario_directory`.
 
         Returns
         -------
@@ -571,7 +592,7 @@ class SpringfieldScenarioManager(
             A list of scenario names, the selected of which is in turn passed to
             :func:`~springield.SpringfieldScenarioManager.__init__`
         """
-        scenario_directory: str = SpringfieldScenarioManager.scenario_directory
+        scenario_directory: str = cls.scenario_directory()
 
         return sorted(
             [
@@ -663,3 +684,19 @@ class SpringfieldScenarioManager(
             autosave_interval=autosave_interval,
             save_chunk_interval=save_chunk_interval,
         )
+
+
+class SimpleSpringfieldScenarioManager(
+    SpringfieldScenarioManager[TAircraft, TWindField, TForecastWindField, TEventLogger, TEventHandler],
+):
+    """
+    Springfield scenarios on the simplified airspace: a single SPRINGFIELD sector surrounded by
+    background. Scenario files are read from the SimpleSpringfield data directory.
+    """
+
+    airspace_generator: typing.ClassVar[type[SpringfieldAirspaceGenerator]] = SimpleSpringfieldAirspaceGenerator
+    category: typing.ClassVar[str] = "SimpleSpringfield"
+
+    @override
+    def config(self) -> SimpleSpringfieldScenarioManagerConfig:  # type: ignore[override]
+        return SimpleSpringfieldScenarioManagerConfig()

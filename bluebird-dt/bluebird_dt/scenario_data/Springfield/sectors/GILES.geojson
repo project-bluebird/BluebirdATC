@@ -1,0 +1,48 @@
+{
+    "type": "FeatureCollection",
+    "crs": {
+        "type": "name",
+        "properties": {
+            "name": "urn:ogc:def:crs:OGC:1.3:CRS84"
+        }
+    },
+    "features": [
+        {
+            "type": "Feature",
+            "properties": {
+                "poly_id": "GILES AC",
+                "sector": "GILES_AC",
+                "description": "AC GILES",
+                "airspace_id": "AC GILES",
+                "top": "FL660",
+                "base": "SFC"
+            },
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [
+                            1.7648371183968996,52.21465776762284
+                        ],
+                        [
+                            1.1384576721716357,50.70035318631955
+                        ],
+                        [
+                            2.5864167545093375,49.45387780275627
+                        ],
+                        [
+                            2.588367334834098,48.666968539640195
+                        ],
+                        [
+                            5.980968036094564,48.771167579434305
+                        ],
+                        [
+                            5.503290408011982,51.92021291183915
+                        ]
+
+                    ]
+                ]
+            }
+        }
+    ]
+}

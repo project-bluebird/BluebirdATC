@@ -1,7 +1,7 @@
 import pytest
 
 from bluebird_dt.airspace_generator import SectorI
-from bluebird_dt.scenario_manager.outcomm_handler import ExitGate, OutcommHandler
+from bluebird_dt.scenario_manager.outcomm_handler import ExitGate, OutcommHandler, nearest_boundary_segment
 from bluebird_dt.core import Aircraft, Coordination, FlightPlan, Pos2D, Route
 
 
@@ -196,3 +196,45 @@ def test_outcomm_handler_near_edge(
 
     assert (not outcomms) ^ outcomm_handler._should_outcomm_aircraft(aircraft, previous_position, sector, "sector_i", coordination, airspace.fixes)
 
+
+def _segment_key(segment):
+    return tuple(tuple(round(c, 9) for c in point) for point in segment)
+
+
+@pytest.mark.parametrize("airspace_name", ["I-Sector", "X-Sector", "Y-Sector", "Xplus-Sector", "Two Sector", "SimpleSpringfield"])
+def test_nearest_boundary_segment_unchanged_for_single_volume_sectors(airspace_name: str) -> None:
+    """For a single-volume sector, the gate is the volume's own nearest segment, as before."""
+    from bluebird_dt.airspace_generator import AirspaceLoader
+
+    airspace, _, _ = AirspaceLoader.load(airspace_name)
+    for sector in airspace.sectors.values():
+        assert len(sector.volumes) == 1
+        for fix in airspace.fixes.places.values():
+            assert _segment_key(nearest_boundary_segment(sector, fix)) == _segment_key(
+                sector.volumes[0].area.nearest_segment_to_point(fix)
+            )
+
+
+def test_nearest_boundary_segment_uses_outer_boundary_of_bandbox() -> None:
+    """
+    For the bandboxed full-Springfield SPRINGFIELD (JIMMI + NATOR), every gate lies on the outer
+    boundary of the combined footprint, oriented with the sector's interior on its left.
+    """
+    import shapely
+    from shapely.geometry import LineString, Point
+
+    from bluebird_dt.airspace_generator import SpringfieldAirspaceGenerator
+
+    airspace = SpringfieldAirspaceGenerator._airspace_init()
+    sector = airspace.sectors["SPRINGFIELD"]
+    assert len(sector.volumes) > 1
+    footprint = shapely.unary_union([volume.area.boundary for volume in sector.volumes])
+    outer = footprint.exterior.buffer(1e-9)
+
+    for fix in airspace.fixes.places.values():
+        (x0, y0), (x1, y1) = nearest_boundary_segment(sector, fix)
+        assert outer.contains(LineString([(x0, y0), (x1, y1)]))
+        # a point just to the left of the segment's midpoint is inside the sector
+        mx, my, dx, dy = (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0
+        norm = (dx**2 + dy**2) ** 0.5
+        assert footprint.contains(Point(mx - 1e-6 * dy / norm, my + 1e-6 * dx / norm))

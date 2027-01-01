@@ -1,25 +1,47 @@
 import json
 import os
 import re
-from dataclasses import dataclass
 from pathlib import Path
+from typing import ClassVar
 
 from bluebird_dt.airspace_generator.airspace_generator import AirspaceGenerator
 from bluebird_dt.core import Airspace, Airway, Fixes, Route, Sector
 from bluebird_dt.utility.airspace_data import create_sector, load_fixes
-from bluebird_dt.utility.paths import SPRINGFIELD_DIR
+from bluebird_dt.utility.paths import SIMPLE_SPRINGFIELD_DIR, SPRINGFIELD_DIR
 
 
-@dataclass(init=True)
 class SpringfieldAirspaceGenerator(AirspaceGenerator):
     """
-    Springfield airspace generator.
+    Airspace generator for the full Springfield airspace (several real sectors, with
+    JIMMI and NATOR bandboxed into SPRINGFIELD).
+
+    The airspace is defined entirely by the class attributes below, so a variant (e.g.
+    :class:`SimpleSpringfieldAirspaceGenerator`) only needs to subclass and override them.
+
+    The full airspace has no ``routes_and_exits.json``: its scenarios are file-driven, so it
+    does not need routes. :meth:`generate_airspace` (which returns routes, for scenario
+    managers such as Infinite) is only usable on a variant whose data directory has them.
     """
 
-    fixes_path: str = os.path.join(SPRINGFIELD_DIR, "fixes.csv")
-    sector_path: str = os.path.join(SPRINGFIELD_DIR, "sectors")
-    airways_path: str = os.path.join(SPRINGFIELD_DIR, "airways.json")
-    routes_path: str = os.path.join(SPRINGFIELD_DIR, "routes_and_exits.json")
+    data_dir: ClassVar[str] = SPRINGFIELD_DIR
+    # <name for band-boxed sector>: <names of individual sectors to bandbox>
+    bandbox_dict: ClassVar[dict[str, list[str]]] = {"SPRINGFIELD": ["JIMMI", "NATOR"]}
+
+    @classmethod
+    def fixes_path(cls) -> str:
+        return os.path.join(cls.data_dir, "fixes.csv")
+
+    @classmethod
+    def sector_path(cls) -> str:
+        return os.path.join(cls.data_dir, "sectors")
+
+    @classmethod
+    def airways_path(cls) -> str:
+        return os.path.join(cls.data_dir, "airways.json")
+
+    @classmethod
+    def routes_path(cls) -> str:
+        return os.path.join(cls.data_dir, "routes_and_exits.json")
 
     def generate_airspace(self) -> tuple[Airspace, list[Route]]:
         """
@@ -36,11 +58,11 @@ class SpringfieldAirspaceGenerator(AirspaceGenerator):
 
         return airspace, routes
 
-    @staticmethod
-    def _sectors_init() -> dict[str, Sector]:
+    @classmethod
+    def _sectors_init(cls) -> dict[str, Sector]:
         """
         Loads sectors for Springfield from all geojson files in
-        :attr:`~springfield.SpringfieldScenarioManager.sector_path`,
+        :meth:`sector_path`,
         ignoring all hidden files (prefixed with a '.').
 
         Returns
@@ -50,10 +72,9 @@ class SpringfieldAirspaceGenerator(AirspaceGenerator):
 
         """
 
+        sector_dir = cls.sector_path()
         sector_paths = [
-            os.path.join(SpringfieldAirspaceGenerator.sector_path, f)
-            for f in os.listdir(SpringfieldAirspaceGenerator.sector_path)
-            if os.path.isfile(os.path.join(SpringfieldAirspaceGenerator.sector_path, f))
+            os.path.join(sector_dir, f) for f in os.listdir(sector_dir) if os.path.isfile(os.path.join(sector_dir, f))
         ]
 
         sectors: dict[str, Sector] = {}
@@ -81,22 +102,22 @@ class SpringfieldAirspaceGenerator(AirspaceGenerator):
 
         return sectors
 
-    @staticmethod
-    def _fixes_init() -> Fixes:
+    @classmethod
+    def _fixes_init(cls) -> Fixes:
         """
-        Loads fixes for Springfield from :attr:~'springfield.SpringfieldScenarioManager.fixes_path'.
+        Loads fixes for Springfield from :meth:`fixes_path`.
 
         Returns
         -------
         Fixes
             An object which stores all the loaded fixes.
         """
-        return load_fixes(fixes_path=SpringfieldAirspaceGenerator.fixes_path)
+        return load_fixes(fixes_path=cls.fixes_path())
 
-    @staticmethod
-    def _airways_init(fixes: Fixes) -> dict[str, Airway]:
+    @classmethod
+    def _airways_init(cls, fixes: Fixes) -> dict[str, Airway]:
         """
-        Loads airways for Springfield from :attr:`~springfield.SpringfieldScenarioManager.airways_path`.
+        Loads airways for Springfield from :meth:`airways_path`.
 
         Returns
         -------
@@ -105,7 +126,7 @@ class SpringfieldAirspaceGenerator(AirspaceGenerator):
             and the value the corresponding Airway object.
         """
 
-        with open(SpringfieldAirspaceGenerator.airways_path) as f:
+        with open(cls.airways_path()) as f:
             airway_data = json.load(f)
 
         airways: dict[str, Airway] = {}
@@ -115,35 +136,59 @@ class SpringfieldAirspaceGenerator(AirspaceGenerator):
 
         return airways
 
-    @staticmethod
-    def _airspace_init() -> Airspace:
+    @classmethod
+    def _airspace_init(cls) -> Airspace:
         """
-        Function to initialise an Airspace object for Springfield
+        Function to initialise an Airspace object for Springfield, applying :attr:`bandbox_dict`.
 
         Returns
         -------
-        airspace: Airspace, the Springfield airspace, with some sectors bandboxed.
+        Airspace
+            The Springfield airspace, with sectors bandboxed according to :attr:`bandbox_dict`.
         """
-        fixes = SpringfieldAirspaceGenerator._fixes_init()
+        fixes = cls._fixes_init()
 
-        return Airspace(
-            sectors=SpringfieldAirspaceGenerator._sectors_init(),
+        airspace = Airspace(
+            sectors=cls._sectors_init(),
             fixes=fixes,
-            airways=SpringfieldAirspaceGenerator._airways_init(fixes),
+            airways=cls._airways_init(fixes),
         )
+        if cls.bandbox_dict:
+            airspace.bandbox_sectors(cls.bandbox_dict)
+        return airspace
 
-    @staticmethod
-    def _routes_init() -> list[Route]:
+    @classmethod
+    def _routes_init(cls) -> list[Route]:
         """
         Loads routes for Springfield from a json file in
-        :attr:`~springfield.SpringfieldScenarioManager.routes_path`.
+        :meth:`routes_path`.
 
         Returns
         -------
         list[Route]
             A list of possible routes within the Springfield airspace.
+
+        Raises
+        ------
+        FileNotFoundError
+            If this airspace has no routes file (e.g. the full Springfield airspace).
         """
-        with open(SpringfieldAirspaceGenerator.routes_path) as f:
+        if not os.path.isfile(cls.routes_path()):
+            raise FileNotFoundError(
+                f"{cls.__name__} has no routes ({cls.routes_path()} does not exist). "
+                "Routes are only needed for generated scenarios (e.g. Infinite): use SimpleSpringfield for those."
+            )
+        with open(cls.routes_path()) as f:
             routes_data = json.load(f)
 
         return [Route(r["route"]) for r in routes_data["mats_routes"]]
+
+
+class SimpleSpringfieldAirspaceGenerator(SpringfieldAirspaceGenerator):
+    """
+    Airspace generator for the simplified Springfield airspace: a single SPRINGFIELD sector
+    surrounded by background, with no bandboxing.
+    """
+
+    data_dir: ClassVar[str] = SIMPLE_SPRINGFIELD_DIR
+    bandbox_dict: ClassVar[dict[str, list[str]]] = {}

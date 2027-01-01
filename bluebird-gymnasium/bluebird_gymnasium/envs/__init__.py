@@ -172,7 +172,7 @@ from bluebird_gymnasium.envs.sector_i import SectorIEnv  # noqa: E402
 from bluebird_gymnasium.envs.sector_x import SectorXEnv  # noqa: E402
 from bluebird_gymnasium.envs.sector_xplus import SectorXPlusEnv  # noqa: E402
 from bluebird_gymnasium.envs.sector_y import SectorYEnv  # noqa: E402
-from bluebird_gymnasium.envs.springfield import SpringfieldEnv  # noqa: E402
+from bluebird_gymnasium.envs.springfield import SimpleSpringfieldEnv, SpringfieldEnv  # noqa: E402
 
 registry_env: dict[str, BaseEnv] = {
     "base": BaseEnv,
@@ -183,6 +183,7 @@ registry_env: dict[str, BaseEnv] = {
     "SectorXPlusEnv-v0": SectorXPlusEnv,
     "SectorYEnv-v0": SectorYEnv,
     "SpringfieldEnv-v0": SpringfieldEnv,
+    "SimpleSpringfieldEnv-v0": SimpleSpringfieldEnv,
 }
 
 name_to_gym_key: dict[str, str] = {
@@ -193,6 +194,7 @@ name_to_gym_key: dict[str, str] = {
     "SectorXPlusEnv-v0": "sector_xplus",
     "SectorYEnv-v0": "sector_y",
     "SpringfieldEnv-v0": "springfield",
+    "SimpleSpringfieldEnv-v0": "simple_springfield",
 }
 
 available_names = ", ".join(name_to_gym_key.values())
@@ -243,6 +245,7 @@ __all__ = [
     "SectorXEnv",
     "SectorXPlusEnv",
     "SectorYEnv",
+    "SimpleSpringfieldEnv",
     "SpringfieldEnv",
     "available_gym_keys",
     "available_names",

@@ -116,12 +116,12 @@ def is_deeply_equal(a: Any, b: Any) -> bool:
     """
     return not DeepDiff(a, b)
 
-def setup_test_sim() -> tuple[Environment[Aircraft, WindField, WindField], EnvironmentManager[Aircraft, WindField, WindField], Aircraft, str, pd.Timestamp, pd.Timestamp]:
+def setup_test_sim(category: str = "Springfield") -> tuple[Environment[Aircraft, WindField, WindField], EnvironmentManager[Aircraft, WindField, WindField], Aircraft, str, pd.Timestamp, pd.Timestamp]:
     """
     Helper function to set up a sim and provide useful objects for tests
     Use this to avoid repeating this in every individual test
     """
-    simulator = Simulator.from_category(category="Springfield", scenario_name="example-scenario")
+    simulator = Simulator.from_category(category=category, scenario_name="example-scenario")
     assert "SPRINGFIELD" in simulator.manager.environment.airspace.sectors
     manager = simulator.manager
     env = simulator.manager.environment

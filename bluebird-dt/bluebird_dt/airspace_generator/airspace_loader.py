@@ -4,7 +4,7 @@ from typing import Any
 
 from bluebird_dt.airspace_generator.artificial_airspace import ArtificialAirspace
 from bluebird_dt.airspace_generator.sector_xplus import SectorXPlus
-from bluebird_dt.airspace_generator.springfield_airspace import SpringfieldAirspaceGenerator
+from bluebird_dt.airspace_generator.springfield_airspace import SimpleSpringfieldAirspaceGenerator
 from bluebird_dt.core import Airspace, Route
 from bluebird_dt.utility.geo_helper import GeoHelper
 
@@ -65,8 +65,10 @@ class AirspaceLoader:
                 filtered_kwargs = _filtered_config(ArtificialAirspace, config)
                 airspace, routes = ArtificialAirspace("two", **filtered_kwargs).generate_airspace()
                 sector_name = "sector_1"
-            case "Springfield":
-                airspace, routes = SpringfieldAirspaceGenerator().generate_airspace()
+            case "SimpleSpringfield":
+                # Only the single-sector SimpleSpringfield is offered here: scenario managers using
+                # the loader (e.g. Infinite) assume one controlled sector surrounded by background.
+                airspace, routes = SimpleSpringfieldAirspaceGenerator().generate_airspace()
                 return airspace, routes, "SPRINGFIELD"
             case _:
                 raise ValueError(f"Scenario name {scenario_name} not recognized.")
@@ -81,4 +83,4 @@ class AirspaceLoader:
 
     @staticmethod
     def list_airspaces() -> list[str]:
-        return ["I-Sector", "X-Sector", "Xplus-Sector", "Y-Sector", "Two Sector", "Springfield"]
+        return ["I-Sector", "X-Sector", "Xplus-Sector", "Y-Sector", "Two Sector", "SimpleSpringfield"]

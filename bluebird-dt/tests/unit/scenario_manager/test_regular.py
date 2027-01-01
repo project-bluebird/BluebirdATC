@@ -45,7 +45,7 @@ def test_to_simulator(generate_i):
 
 @pytest.mark.parametrize(
         "scenario_name", 
-        ("I-Sector","Y-Sector", "X-Sector", "Xplus-Sector", "Springfield")
+        ("I-Sector","Y-Sector", "X-Sector", "Xplus-Sector", "SimpleSpringfield")
 )
 def test_sim_from_category(scenario_name):
     """
@@ -192,7 +192,7 @@ def test_springfield_fl_limits(fl_limits):
     specified FL range.
     """
     for _ in range(10):
-        airspace, routes, _ = AirspaceLoader.load("Springfield")
+        airspace, routes, _ = AirspaceLoader.load("SimpleSpringfield")
         sm = Regular(
             airspace=airspace, 
             routes=routes,
