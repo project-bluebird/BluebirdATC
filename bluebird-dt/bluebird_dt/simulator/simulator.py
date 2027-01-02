@@ -328,12 +328,13 @@ class Simulator:
                     save_chunk_interval=save_chunk_interval,
                     # Flight school specific param
                     random_seed=None,
-                    num_starter_aircraft=2,
-                    initial_spawn_rate=0.025,
-                    spawn_rate_increment=0.005,
-                    spawn_rate_increase_interval=30,
-                    max_spawn_rate=0.1,
+                    num_starter_aircraft=4,
+                    initial_spawn_rate=0.02,
+                    spawn_rate_increment=0.0025,
+                    spawn_rate_increase_interval=300,
+                    max_spawn_rate=0.05,
                     total_time_seconds=3600.0,
+                    fl_limits=(300, 350),
                 )
             case _:
                 raise ValueError(f"Unknown scenario category: {category}")
