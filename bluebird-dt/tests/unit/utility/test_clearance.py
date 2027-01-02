@@ -121,6 +121,27 @@ def test_descend_clearance(env: Environment):
             )
 
 
+@pytest.mark.parametrize(
+    "fl,change,text,voice",
+    [
+        (200.0, 50, "climb flight level 250", "climb flight level too five zero"),
+        (200.0, -100, "descend flight level 100", "dee send flight level wun hundred"),
+        (203.6, -20, "descend flight level 180", "dee send flight level wun eight zero"),
+    ],
+)
+def test_change_flight_level_by_clearance(env: Environment, fl: float, change: int, text: str, voice: str):
+    env.aircraft["AIR0"].fl = fl
+
+    assert_action_voice_and_text(
+            Action("AIR0", "change_flight_level_by", change),
+            f"AIR0 {text}",
+            f"{text} AIR0",
+            f"alpha india romeo zero {voice}",
+            f"{voice} alpha india romeo zero",
+            env,
+            )
+
+
 def test_descend_altitude_clearance(env: Environment):
     action = Action("AIR0", "change_altitude_to", 5000)
     assert env.aircraft["AIR0"].fl > 50

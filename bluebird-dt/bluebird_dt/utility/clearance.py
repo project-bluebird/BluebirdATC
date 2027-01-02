@@ -755,8 +755,11 @@ def text_phraseology(action: Action, environment: Environment) -> ClearanceAndRe
             clearance_parts.extend([direction, "flight level", value_string])
 
         case "change_flight_level_by":
-            # Possibly doesn't exist as a required action/clearance
-            clearance_parts.extend(["change flight level by", str(value)])
+            assert isinstance(value, int)
+            # The pilot rounds the new level to a multiple of 10
+            new_fl = int(round_nearest(fl + value, 10))
+            direction = "climb" if new_fl > fl else "descend"
+            clearance_parts.extend([direction, "flight level", str(new_fl)])
 
         case "change_vertical_speed_to":
             assert isinstance(value, int)
@@ -896,9 +899,11 @@ def voice_phraseology(action: Action, environment: Environment) -> ClearanceAndR
             # Aircraft flight level stored as a float - change to int
             clearance_parts.extend([direction, "flight level", flight_level_phraseology(int(value))])
 
-        # case "change_flight_level_by":
-        # Possibly doesn't exist as a required action/clearance
-        # clearance_parts.extend(["change flight level by", str(value)])
+        case "change_flight_level_by":
+            assert isinstance(value, int)
+            new_fl = int(round_nearest(fl + value, 10))
+            direction = "climb" if new_fl > fl else DESCEND_PHRASEOLOGY
+            clearance_parts.extend([direction, "flight level", flight_level_phraseology(new_fl)])
 
         case "change_vertical_speed_to":
             assert isinstance(value, int)
